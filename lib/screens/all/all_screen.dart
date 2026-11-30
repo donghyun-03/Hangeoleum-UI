@@ -66,7 +66,7 @@ class _AllScreenState extends State<AllScreen> {
         Icons.bookmark_border,
         '활동 스크랩',
         '스크랩한 활동 · 지원 현황',
-        () => _goTab(MainTab.scrap),
+        () => Navigator.pushNamed(context, Routes.scrap),
       ),
       (
         Icons.groups_outlined,

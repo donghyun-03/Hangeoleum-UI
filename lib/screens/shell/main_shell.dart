@@ -1,4 +1,4 @@
-// 하단 탭 4개(홈 · STEP · 스크랩 · 전체)를 묶는 메인 화면.
+// 하단 탭 4개(홈 · STEP · 활동 기록 · 전체)를 묶는 메인 화면.
 // 탭 화면은 IndexedStack 으로 유지되어 탭을 오가도 스크롤·입력 상태가 남습니다.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,7 +7,7 @@ import '../../router/main_tabs.dart';
 import '../../theme/app_theme.dart';
 import '../all/all_screen.dart';
 import '../home/home_screen.dart';
-import '../scrap/scrap_screen.dart';
+import '../record/record_list_screen.dart';
 import '../step/step_screen.dart';
 
 class MainShell extends StatelessWidget {
@@ -19,7 +19,7 @@ class MainShell extends StatelessWidget {
     return Scaffold(
       body: IndexedStack(
         index: tabs.tab.index,
-        children: const [HomeScreen(), StepScreen(), ScrapScreen(), AllScreen()],
+        children: const [HomeScreen(), StepScreen(), RecordListScreen(), AllScreen()],
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
@@ -36,7 +36,7 @@ class MainShell extends StatelessWidget {
           items: const [
             BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '홈'),
             BottomNavigationBarItem(icon: Icon(Icons.bar_chart_outlined), activeIcon: Icon(Icons.bar_chart), label: 'STEP'),
-            BottomNavigationBarItem(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '스크랩'),
+            BottomNavigationBarItem(icon: Icon(Icons.edit_outlined), activeIcon: Icon(Icons.edit), label: '활동 기록'),
             BottomNavigationBarItem(icon: Icon(Icons.grid_view_outlined), activeIcon: Icon(Icons.grid_view), label: '전체'),
           ],
         ),

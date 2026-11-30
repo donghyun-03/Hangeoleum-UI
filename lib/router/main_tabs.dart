@@ -2,7 +2,7 @@
 //   context.read<MainTabs>().go(MainTab.step, step: 4);   // STEP 탭의 STEP 4 로 이동
 import 'package:flutter/foundation.dart';
 
-enum MainTab { home, step, scrap, all }
+enum MainTab { home, step, record, all }
 
 class MainTabs extends ChangeNotifier {
   MainTab _tab = MainTab.home;

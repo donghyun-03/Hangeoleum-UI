@@ -30,14 +30,16 @@ void main() {
     expect(find.text('작은 성취'), findsWidgets);
   });
 
-  testWidgets('스크랩 탭: 지원 여부 바꾸기', (tester) async {
+  testWidgets('스크랩: 전체 탭에서 들어가 지원 여부 바꾸기', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 900));
     await tester.pumpWidget(const HangeoleumApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('청년 · 진단 완료 → 홈'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('스크랩').last);
+    await tester.tap(find.text('전체').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('활동 스크랩'));
     await tester.pumpAndSettle();
     expect(find.text('활동 스크랩'), findsOneWidget);
     await tester.tap(find.text('지원했어요').last);

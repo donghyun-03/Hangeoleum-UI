@@ -1,4 +1,4 @@
-// [추가 기능 3] 활동 스크랩 · 지원 여부 — 하단 탭 (STEP 3 도전 + STEP 4 취업 공고)
+// [추가 기능 3] 활동 스크랩 · 지원 여부 — 전체 탭 '활동 스크랩'에서 들어감 (STEP 3 도전 + STEP 4 취업 공고)
 // STEP 3·4 공고 카드의 북마크로 스크랩 → 여기서 지원했는지 / 안 했는지 관리
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -69,7 +69,10 @@ class _ScrapScreenState extends State<ScrapScreen> {
           if (items.isNotEmpty)
             Center(
               child: TextButton(
-                onPressed: () => context.read<MainTabs>().go(MainTab.step, step: 4),
+                onPressed: () {
+                  Navigator.popUntil(context, (r) => r.isFirst);
+                  context.read<MainTabs>().go(MainTab.step, step: 4);
+                },
                 child: Text('활동 더 보러 가기 ›', style: AppText.caption.copyWith(fontSize: 12)),
               ),
             ),
