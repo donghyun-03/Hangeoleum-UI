@@ -243,8 +243,10 @@ class FirebaseBackend implements Backend {
         byList.putIfAbsent('$name', () => []).add(((rank[name] as num?)?.toInt() ?? 999, p));
       }
     }
-    List<ProgramDetail> sorted(String name) =>
-        [for (final (_, p) in (byList[name] ?? [])..sort((a, b) => a.$1.compareTo(b.$1))) p];
+    List<ProgramDetail> sorted(String name) {
+      final rows = [...?byList[name]]..sort((a, b) => a.$1.compareTo(b.$1));
+      return [for (final (_, p) in rows) p];
+    }
     return YouthPolicyLists(step3: sorted('step3'), deadline: sorted('deadline'), fresh: sorted('new'));
   }
 

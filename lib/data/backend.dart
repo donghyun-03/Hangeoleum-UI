@@ -149,7 +149,7 @@ class HomeProgress {
   factory HomeProgress.fromJson(Map<String, dynamic> j) {
     Map<int, Set<String>> stepSets(Object? v) => {
           for (final e in asMap(v).entries)
-            if (int.tryParse(e.key) case final step?) step: asStringList(e.value).toSet(),
+            ?int.tryParse(e.key): asStringList(e.value).toSet(),
         };
     return HomeProgress(
       completed: stepSets(j['completed']),
