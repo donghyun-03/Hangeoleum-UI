@@ -299,6 +299,7 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
                             ? _FreeTextInput(
                                 controller: _textCtrl,
                                 hintText: _current!.hintText,
+                                suggestions: _current!.suggestions,
                                 onSubmit: (text) => _answer(text),
                                 onSkip: () => _answer('', shown: '나중에 정할게요'),
                               )
@@ -353,12 +354,14 @@ class _FreeTextInput extends StatelessWidget {
     required this.onSubmit,
     required this.onSkip,
     this.hintText,
+    this.suggestions = const [],
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onSubmit;
   final VoidCallback onSkip;
   final String? hintText;
+  final List<String> suggestions;
 
   void _send() {
     final text = controller.text.trim();
@@ -371,6 +374,10 @@ class _FreeTextInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (suggestions.isNotEmpty) ...[
+          NameSuggestionChips(controller: controller, names: suggestions, dark: true),
+          const SizedBox(height: 10),
+        ],
         Row(
           children: [
             Expanded(
@@ -401,6 +408,58 @@ class _FreeTextInput extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 이름 칩 (관심 기업 등) — 누르면 입력칸에 넣고, 다시 누르면 뺍니다. 여러 개는 쉼표로 이어 적어요.
+/// 입력칸에 직접 적는 것도 그대로 됩니다. (진단 채팅 · 내 기준 바꾸기에서 같이 씀)
+class NameSuggestionChips extends StatelessWidget {
+  const NameSuggestionChips({
+    super.key,
+    required this.controller,
+    required this.names,
+    this.dark = false,
+  });
+
+  final TextEditingController controller;
+  final List<String> names;
+  final bool dark;
+
+  List<String> get _picked => controller.text
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  void _toggle(String name) {
+    final picked = _picked;
+    picked.contains(name) ? picked.remove(name) : picked.add(name);
+    final text = picked.join(', ');
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final picked = _picked;
+        return ChipWrap(
+          children: [
+            for (final n in names)
+              SelectChip(
+                label: n,
+                selected: picked.contains(n),
+                dark: dark,
+                onTap: () => _toggle(n),
+              ),
+          ],
+        );
+      },
     );
   }
 }

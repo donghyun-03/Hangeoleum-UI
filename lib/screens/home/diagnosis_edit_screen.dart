@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/job_search_field.dart';
+import '../onboarding/diagnosis_screen.dart' show NameSuggestionChips;
 
 class DiagnosisEditScreen extends StatelessWidget {
   const DiagnosisEditScreen({super.key});
@@ -80,6 +81,14 @@ class DiagnosisEditScreen extends StatelessWidget {
               const SizedBox(height: 12),
               AppButton(label: '아직 모르겠어요', variant: ButtonVariant.outline, onPressed: () => Navigator.pop(sheet, '')),
             ] else if (q.freeText) ...[
+              if (q.suggestions.isNotEmpty) ...[
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: NameSuggestionChips(controller: ctrl, names: q.suggestions),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(controller: ctrl, autofocus: true, decoration: InputDecoration(hintText: q.hintText)),
               const SizedBox(height: 12),
               AppButton(label: '저장', onPressed: () => Navigator.pop(sheet, ctrl.text.trim())),

@@ -2,6 +2,56 @@
 // 질문 추가·순서 변경은 kDiagnosisQuestions만 수정하면 됩니다.
 // slotKey 변경 시 diagnosis_profile.dart의 getter·라벨도 함께 수정해야 합니다.
 
+// 관심 분야 보기 (진단 채팅 4번 · 내 정보 수정에서 같이 씁니다)
+const kInterestFields = [
+  '기획/전략/경영',
+  '인사/총무',
+  '재무/회계',
+  '마케팅/운영/홍보',
+  '전시/컨벤션',
+  '영업/고객상담',
+  '상품기획/MD',
+  '구매/자재/재고',
+  '무역사무/수출입',
+  '디자인',
+  '생산/제조',
+  '자동차/조선/기계',
+  '반도체/디스플레이',
+  '연구개발/설계',
+  'IT/개발/데이터',
+  '금융권',
+];
+
+// 관심 기업 보기 (진단 채팅 6-1 '어떤 기업인지' 에서 칩으로 고르고, 없으면 직접 적어요)
+const kInterestCompanies = [
+  '삼성전자',
+  'SK하이닉스',
+  '현대자동차',
+  'LG전자',
+  '포스코',
+  '롯데',
+  '한화',
+  '신세계',
+  'CJ',
+  '네이버',
+  '카카오',
+  '우리은행',
+  '신한은행',
+  '국민건강보험공단',
+  '건강보험심사평가원',
+  '근로복지공단',
+  '국민연금공단',
+  '한국철도공사',
+  '한국전력공사',
+  '서울교통공사',
+  '한국수력원자력',
+  '한국토지주택공사',
+  'IBK기업은행',
+];
+
+// 예전 관심 분야 이름. 이미 저장된 답(시연용 데이터 등)도 6번 질문이 그대로 이어지게 조건에만 남겨 둡니다.
+const kOldInterestFields = ['IT·데이터', '디자인·영상', '사무·행정'];
+
 class SlotQuestion {
   final String slotKey;
   final String questionText;
@@ -26,6 +76,9 @@ class SlotQuestion {
   /// true 면 직무 목록(data/job_catalog.dart)에서 검색해서 고릅니다. (freeText 와 같이 써서 건너뛰기도 가능)
   final bool jobSearch;
 
+  /// freeText 질문에서 입력칸 위에 보여 줄 칩 (누르면 입력칸에 넣고, 여러 개 고를 수 있어요)
+  final List<String> suggestions;
+
   const SlotQuestion({
     required this.slotKey,
     required this.questionText,
@@ -39,6 +92,7 @@ class SlotQuestion {
     this.freeText = false,
     this.hintText,
     this.jobSearch = false,
+    this.suggestions = const [],
   });
 
   String? getResponseMessage(String answer) => responseMessages[answer];
@@ -107,7 +161,7 @@ const List<SlotQuestion> kDiagnosisQuestions = [
   SlotQuestion(
     slotKey: 'interest',
     questionText: '조금이라도 관심 가는 분야는요?',
-    options: ['IT·데이터', '디자인·영상', '사무·행정', '아직 잘 모르겠어요'],
+    options: [...kInterestFields, '아직 잘 모르겠어요'],
   ),
 
   // 5. 희망 기업 유형 및 규모 통합 (스타트업·중소·중견·대기업·공기업 모두 구분)
@@ -135,7 +189,7 @@ const List<SlotQuestion> kDiagnosisQuestions = [
       '아직 찾아가는 중이에요',
     ],
     conditions: {
-      'interest': ['IT·데이터', '디자인·영상', '사무·행정'],
+      'interest': [...kInterestFields, ...kOldInterestFields],
       'company_preference': ['스타트업', '중소기업', '중견기업', '대기업', '공기업·공공기관'],
     },
     responseMessages: {
@@ -167,7 +221,7 @@ const List<SlotQuestion> kDiagnosisQuestions = [
     questionText: '기업 규모는 아직 고민 중이시군요! 그렇다면 해보고 싶은 구체적인 직무는 있나요? 😊',
     options: ['있어요', '아직 없어요'],
     conditions: {
-      'interest': ['IT·데이터', '디자인·영상', '사무·행정'],
+      'interest': [...kInterestFields, ...kOldInterestFields],
       'company_preference': ['아직 고민 중이에요'],
     },
     responseMessages: {
@@ -183,7 +237,8 @@ const List<SlotQuestion> kDiagnosisQuestions = [
     questionText: '어떤 기업인지 알려 줄래요? 기업 이름만 적어도 돼요.',
     options: [],
     freeText: true,
-    hintText: '예: 삼성전자, 국민건강보험공단',
+    hintText: '목록에 없으면 직접 적어 주세요',
+    suggestions: kInterestCompanies,
     anyConditions: [
       {'target_clarity': ['목표 기업과 직무 모두 있어요', '목표 기업만 정해뒀어요']},
       {'target_company_only': ['있어요']},
