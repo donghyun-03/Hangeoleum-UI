@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../router/main_tabs.dart';
 import '../../router/routes.dart';
 import '../../services/star_service.dart';
 import '../../state/app_state.dart';
@@ -93,14 +94,15 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
   void _save() {
     context.read<AppState>().saveRecord(widget.draft.copyWith(title: _title.text.trim(), star: _star, raw: _raw));
     showToast(context, '기록을 저장했어요');
-    // 활동 기록 목록에서 왔으면 거기로, 홈에서 바로 왔으면 활동 기록을 새로 열기
+    // 활동 기록 목록 화면에서 왔으면 거기로, 아니면 메인으로 돌아가 활동 기록 탭 열기
     final nav = Navigator.of(context);
+    final tabs = context.read<MainTabs>();
     var foundList = false;
     nav.popUntil((r) {
       if (r.settings.name == Routes.recordList) foundList = true;
       return foundList || r.isFirst;
     });
-    if (!foundList) nav.pushNamed(Routes.recordList);
+    if (!foundList) tabs.go(MainTab.record);
   }
 
   @override

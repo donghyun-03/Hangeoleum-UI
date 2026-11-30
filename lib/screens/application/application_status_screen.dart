@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
-import '../../router/main_tabs.dart';
+import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -27,8 +27,7 @@ class _ApplicationStatusScreenState extends State<ApplicationStatusScreen> {
   _Filter _filter = _Filter.all;
 
   void _goScrapTab() {
-    Navigator.popUntil(context, (r) => r.isFirst);
-    context.read<MainTabs>().go(MainTab.scrap);
+    Navigator.pushNamed(context, Routes.scrap);
   }
 
   @override

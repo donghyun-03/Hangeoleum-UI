@@ -23,6 +23,7 @@ import '../screens/program/program_detail_screen.dart';
 import '../screens/record/record_list_screen.dart';
 import '../screens/record/record_result_screen.dart';
 import '../screens/record/record_write_screen.dart';
+import '../screens/scrap/scrap_screen.dart';
 import '../screens/shell/main_shell.dart';
 import '../screens/team/member_activity_screen.dart';
 import '../screens/team/member_profile_screen.dart';
@@ -41,7 +42,7 @@ class Routes {
   static const readinessDetail = '/home/readiness'; // 준비도 자세히 보기
   static const diagnosisEdit = '/home/criteria'; // 내 기준(진단 답) 바꾸기
 
-  /// 하단 탭(홈 · STEP · 스크랩 · 전체)이 있는 메인 화면
+  /// 하단 탭(홈 · STEP · 활동 기록 · 전체)이 있는 메인 화면
   static const main = '/main';
 
   // 활동 기록
@@ -58,6 +59,7 @@ class Routes {
 
   // 취업 (STEP 4)
   static const applicationStatus = '/applications'; // 취업 지원현황
+  static const scrap = '/scrap'; // 활동 스크랩 (전체 탭에서 들어감)
 
   // 프로그램 (STEP 3·4 공고 상세 · 기관 등록)
   static const programDetail = '/program/detail'; // 인자: String programId (공고 id 또는 등록 프로그램 id)
@@ -92,6 +94,7 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
     Routes.teamApply => TeamApplyScreen(postId: args as String),
     Routes.teamPostWrite => const TeamPostWriteScreen(),
     Routes.applicationStatus => const ApplicationStatusScreen(),
+    Routes.scrap => const ScrapScreen(),
     Routes.programDetail => ProgramDetailScreen(programId: args as String),
     Routes.programRegister => const ProgramRegisterScreen(),
     Routes.notifications => const NotificationScreen(),
