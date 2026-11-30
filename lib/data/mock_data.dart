@@ -3,6 +3,7 @@
 // - 날짜는 앱을 실행한 날 기준으로 계산해서 항상 '최근' 데이터처럼 보이게 합니다 (_daysAgo, _inDays)
 import '../models/diagnosis_profile.dart';
 import '../models/models.dart';
+import 'diagnosis_data.dart';
 import 'ontong_programs.dart';
 
 /// 오늘 0시 기준 [days] 일 뒤 (음수면 전)
@@ -19,7 +20,7 @@ String _inDays(int days) {
   return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }
 
-const interestOptions = ['IT·데이터', '디자인·영상', '사무·행정', '마케팅·기획', '서비스·판매', '아직 잘 모르겠어요'];
+const interestOptions = [...kInterestFields, '아직 잘 모르겠어요'];
 
 const stepInfo = {
   1: (title: '작은 성취', desc: '하고 싶은 미션을 골라 시작해 보세요.'),
