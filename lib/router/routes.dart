@@ -24,6 +24,7 @@ import '../screens/record/record_list_screen.dart';
 import '../screens/record/record_result_screen.dart';
 import '../screens/record/record_write_screen.dart';
 import '../screens/shell/main_shell.dart';
+import '../screens/step/mission_detail_screen.dart';
 import '../screens/team/member_activity_screen.dart';
 import '../screens/team/member_profile_screen.dart';
 import '../screens/team/team_apply_screen.dart';
@@ -49,6 +50,9 @@ class Routes {
   static const recordWrite = '/record/write'; // 인자: String? missionId 또는 RecordWriteArgs (홈에서 활동 완료 후 기록)
   static const recordResult = '/record/result'; // 인자: ActivityRecord (AI 정리 초안)
 
+
+  // 미션 (STEP 1)
+  static const missionDetail = '/mission/detail'; // 인자: String missionId
 
   // 팀 (STEP 2)
   static const memberProfile = '/team/member'; // 인자: String memberId
@@ -84,6 +88,7 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
         ? RecordWriteScreen(missionId: args.missionId, initialTitle: args.title, step: args.step)
         : RecordWriteScreen(missionId: args as String?),
     Routes.recordResult => RecordResultScreen(draft: args as ActivityRecord),
+    Routes.missionDetail => MissionDetailScreen(missionId: args as String),
     Routes.memberProfile => MemberProfileScreen(memberId: args as String),
     Routes.memberActivity => switch (args) {
         (memberId: final String id, tab: final int tab) => MemberActivityScreen(memberId: id, initialTab: tab),
@@ -108,6 +113,9 @@ class AppNav {
   AppNav._();
 
   /// [title] 을 주면 제목 칸에 미리 채워요. (홈에서 활동을 완료하고 바로 기록할 때)
+  static Future<void> toMissionDetail(BuildContext context, String missionId) =>
+      Navigator.pushNamed(context, Routes.missionDetail, arguments: missionId);
+
   static Future<void> toRecordWrite(BuildContext context, {String? missionId, String? title, int? step}) =>
       Navigator.pushNamed(
         context,

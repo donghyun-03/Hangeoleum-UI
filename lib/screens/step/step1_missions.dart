@@ -1,8 +1,9 @@
-// STEP 1 · 작은 성취 — 미션 목록, (+) 로 시작
+// STEP 1 · 작은 성취 — 미션 목록, (+) 로 시작, 줄을 누르면 미션 상세
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -31,11 +32,15 @@ class Step1Missions extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(children: [
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(list[i].title,
-                        style: AppText.body.copyWith(fontSize: 13.5, color: list[i].status == MissionStatus.done ? AppColors.subtle : AppColors.ink)),
-                    Text('${list[i].minutes}분 · ${list[i].category}', style: AppText.caption),
-                  ]),
+                  child: InkWell(
+                    // 미션 상세 (어떤 활동인지 · 하는 방법 · 시작/완료 · 기록하기)
+                    onTap: () => AppNav.toMissionDetail(context, list[i].id),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(list[i].title,
+                          style: AppText.body.copyWith(fontSize: 13.5, color: list[i].status == MissionStatus.done ? AppColors.subtle : AppColors.ink)),
+                      Text('${list[i].minutes}분 · ${list[i].category}', style: AppText.caption),
+                    ]),
+                  ),
                 ),
                 if (list[i].status == MissionStatus.todo)
                   IconButton(
