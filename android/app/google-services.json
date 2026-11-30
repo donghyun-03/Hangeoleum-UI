@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "885111190596",
+    "project_id": "hangeolum-d56b1",
+    "storage_bucket": "hangeolum-d56b1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:885111190596:android:f7b8f4ff6f1085ced97811",
+        "android_client_info": {
+          "package_name": "kr.hangeoleum.hangeoleum"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBGcdLC0ffKXv6fml-x3rm21TtpIYyZRPQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
