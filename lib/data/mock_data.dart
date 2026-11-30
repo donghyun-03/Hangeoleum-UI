@@ -224,6 +224,24 @@ final mockOpportunities = <Opportunity>[
   const Opportunity(id: 'o8', step: 4, kind: OpportunityKind.job, field: '데이터 검수', title: 'AI 학습용 데이터 검수 담당', org: '가온데이터', region: '서울', dday: 20, employment: '인턴', career: '신입'),
 ];
 
+/// 서버(YouthPolicies)에서 받은 온통청년 정책 → STEP 3 카드. AppState.loadYouthPolicies 에서 씀
+Opportunity opportunityOfPolicy(ProgramDetail p) => _opportunityOf(p, step: 3);
+
+/// 서버 정책 → 알림 (마감 임박 / 새 소식). 시연용 알림과 겹치지 않게 id 에 정책번호를 붙여요
+Notice? policyNotice(ProgramDetail p, {required bool deadline}) {
+  final dday = p.ddayOn(_day(0));
+  if (deadline && (dday == null || dday < 0)) return null;
+  return Notice(
+    id: '${deadline ? 'nd' : 'nn'}-${p.id}',
+    group: deadline ? 'deadline' : 'new',
+    category: p.category ?? '정책',
+    title: p.name,
+    meta: _noticeMeta(p),
+    dday: deadline ? dday : null,
+    programId: p.id,
+  );
+}
+
 /// 온통청년 정책 → STEP 3·4 공고 카드
 Opportunity _opportunityOf(ProgramDetail p, {required int step}) {
   String md(String ymd) => ymd.substring(5).replaceAll('-', '.');
@@ -311,8 +329,12 @@ Opportunity? findOpportunity(String id) {
   return null;
 }
 
-/// 온통청년 정책 (STEP 3 · 알림에 쓰는 것) 을 id(정책번호)로 찾기
+/// 서버에서 받은 온통청년 정책 (정책번호 → 정책). AppState.loadYouthPolicies 가 채워요
+final serverPolicies = <String, ProgramDetail>{};
+
+/// 온통청년 정책 (STEP 3 · 알림에 쓰는 것) 을 id(정책번호)로 찾기. 서버 정책 먼저, 없으면 앱에 넣어 둔 목록
 ProgramDetail? findOntongProgram(String id) {
+  if (serverPolicies[id] case final p?) return p;
   for (final list in [ontongStep3Programs, ontongDeadlinePrograms, ontongNewPrograms]) {
     for (final p in list) {
       if (p.id == id) return p;

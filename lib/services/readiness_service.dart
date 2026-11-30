@@ -12,9 +12,16 @@
 //
 // AI 판단은 readiness_ai.dart 에서 합니다. 이 파일의 규칙 계산은
 //   1) AI 키가 없거나 AI가 실패할 때 대신 보여 주는 값, 2) AI에게 함께 주는 참고값으로 씁니다.
+//
+// 기준은 두 가지입니다. (자세한 표: docs/readiness-criteria.md)
+//   1. 관심기업 공고를 가져온 경우 (Firestore CompanyCriteria) → 공고에 적힌 학력·학점·어학·자격증·기술로 목표와 비중을 정함
+//   2. 못 가져온 경우 → 기업 유형(대기업·공기업…) × 관심 분야의 러프 기준(앱 기준값)
+// 사용자의 지금 상황(하루 상태·하루 시간)은 점수에 넣지 않고, "지금 할 일"의 크기만 맞춥니다. (_fitToSituation)
 
+import '../data/interest_groups.dart';
 import '../models/diagnosis_profile.dart';
 import '../models/models.dart';
+import '../models/posting_criteria.dart';
 
 /// 홈에 보이는 5개 항목
 enum ReadinessArea { portfolio, grades, language, jobSkill, certificate }
@@ -249,7 +256,7 @@ class AreaResult {
   }
 }
 
-/// 준비도 기준 (관심 분야 + 희망 기업 유형 + 직접 입력한 기업·직무)
+/// 준비도 기준 (관심 분야 + 희망 기업 유형 + 직접 입력한 기업·직무 + 관심기업 공고 기준)
 class ReadinessTarget {
   const ReadinessTarget({
     required this.field,
@@ -259,7 +266,20 @@ class ReadinessTarget {
     required this.toeicCutoff,
     this.companyName,
     this.jobName,
+    this.interestName,
+    this.posting,
   });
+
+  /// 관심 분야 상세 이름 (예: 'AI·인공지능'). [field] 는 이걸 묶은 분야 (예: 'IT·데이터')
+  final String? interestName;
+
+  /// 관심기업 공고에서 모은 기준. null 이면 러프 기준
+  final PostingCriteria? posting;
+
+  bool get fromPosting => posting != null;
+
+  /// "네이버 백엔드 공고 7건 (사람인, 2026-11-30)" / "러프 기준 · 대기업 · IT·데이터"
+  String get basisLabel => posting?.basisLabel ?? '러프 기준 · ${companyType ?? '기업 유형 고민 중'} · ${field ?? '분야 탐색 중'}';
 
   /// IT·데이터 / 디자인·영상 / 사무·행정 / null(모름)
   final String? field;
@@ -302,7 +322,15 @@ class ReadinessResult {
     this.direction,
     this.judgedAt,
     this.picks = const [],
+    this.eligibility = const [],
   });
+
+  /// 점수와 별개로 먼저 확인할 지원 자격 (공고 기준일 때만: 학력 미달, 경력직만 있음, 공고가 적음)
+  /// 점수에는 넣지 않고 홈·자세히 보기 맨 위에 보여 줍니다.
+  final List<String> eligibility;
+
+  /// 학력처럼 지원 자체가 막히는 조건이 있는지
+  bool get hasBlocker => eligibility.any((e) => e.startsWith(eligibilityBlockMark));
 
   /// AI 가 같은 호출에서 함께 고른 홈 추천 활동 (후보 id, 이유). 저장하지 않습니다. (AppState.refreshReadiness)
   final List<({String id, String reason})> picks;
@@ -330,11 +358,13 @@ class ReadinessResult {
 
   int get metCount => shownAreas.where((a) => a.status == AreaStatus.met).length;
 
-  String get levelLabel => score >= 80
-      ? '지원해 볼 만해요'
-      : score >= 60
-          ? '거의 다 왔어요'
-          : '준비 중';
+  String get levelLabel => hasBlocker
+      ? '지원 자격 확인 필요'
+      : score >= 80
+          ? '지원해 볼 만해요'
+          : score >= 60
+              ? '거의 다 왔어요'
+              : '준비 중';
 
   /// 가장 먼저 채우면 좋은 항목: 채웠을 때 준비도가 가장 많이 오르는 항목
   AreaResult get weakest {
@@ -365,8 +395,13 @@ class ReadinessResult {
         'judged_at': judgedAt?.toIso8601String(),
       };
 
-  /// 저장해 둔 결과 읽기. target·stage 는 저장하지 않고 현재 진단에서 다시 만듭니다.
-  static ReadinessResult? fromJson(Map<String, dynamic> j, {required ReadinessTarget target, required UserStage stage}) {
+  /// 저장해 둔 결과 읽기. target·stage·지원 자격은 저장하지 않고 현재 진단·공고 기준에서 다시 만듭니다.
+  static ReadinessResult? fromJson(
+    Map<String, dynamic> j, {
+    required ReadinessTarget target,
+    required UserStage stage,
+    List<String> eligibility = const [],
+  }) {
     final areas = [
       for (final a in (j['areas'] as List? ?? const []))
         ?AreaResult.fromJson(Map<String, dynamic>.from(a as Map)),
@@ -384,9 +419,13 @@ class ReadinessResult {
       summary: j['summary'] as String?,
       direction: j['direction'] is Map ? Direction.fromJson(Map<String, dynamic>.from(j['direction'] as Map)) : null,
       judgedAt: DateTime.tryParse('${j['judged_at'] ?? ''}'),
+      eligibility: eligibility,
     );
   }
 }
+
+/// 지원 자체가 막히는 조건 앞에 붙이는 표시 (예: 학력)
+const eligibilityBlockMark = '[지원 자격] ';
 
 class ReadinessService {
   ReadinessService._();
@@ -442,21 +481,27 @@ class ReadinessService {
 
   // ───────────── 계산
 
-  static ReadinessTarget targetOf(DiagnosisProfile d, AppUser user) {
+  /// [posting] 이 있으면(관심기업 공고를 가져옴) 학점·어학 목표를 공고 값으로 바꿉니다. 공고에 없는 값은 러프 기준.
+  static ReadinessTarget targetOf(DiagnosisProfile d, AppUser user, {PostingCriteria? posting}) {
     final interest = d.interest;
-    final field = (interest == null || interest == '아직 잘 모르겠어요')
+    final interestName = (interest == null || interest == interestUnknown)
         ? (user.interests.isEmpty ? null : user.interests.first)
         : interest;
+    final field = interestGroupOf(interestName) ?? posting?.field;
     final company = companyTargets.containsKey(d.companyPreference) ? d.companyPreference : null;
     final (gpa, cutoff, toeic) = companyTargets[company] ?? _undecidedTarget;
+    final postCutoff = posting?.minEnglish;
     return ReadinessTarget(
       field: field,
       companyType: company,
-      gpa45: gpa,
-      toeic: toeic,
-      toeicCutoff: cutoff,
+      gpa45: posting?.minGpa ?? gpa,
+      // 공고 커트라인이 있으면 그걸 넘는 것이 "기본 충족", 목표는 커트라인 + 100 (러프 목표보다 낮지 않게)
+      toeic: postCutoff == null ? toeic : (postCutoff + 100 > toeic ? postCutoff + 100 : toeic).clamp(0, 990),
+      toeicCutoff: postCutoff ?? cutoff,
       companyName: d.targetCompanyName,
       jobName: d.targetJobName,
+      interestName: interestName,
+      posting: posting,
     );
   }
 
@@ -482,11 +527,45 @@ class ReadinessService {
         w[2] -= 0.025;
         w[4] /= 2;
     }
+    // 관심기업 공고 기준: 공고가 실제로 보는 항목은 올리고, 언급하지 않는 항목은 내립니다.
+    // 본문을 하나도 못 읽었으면(이미지 공고) 무엇을 보는지 모르므로 러프 비중 그대로.
+    final p = t.posting;
+    if (p != null && p.detailCount > 0) {
+      if (p.minGpa == null) w[1] *= 0.5;
+      if (p.minEnglish == null) w[2] *= p.englishPreferred ? 0.75 : 0.5;
+      if (p.portfolioRate >= 0.5) {
+        w[0] += 0.05;
+      } else if (p.portfolioRate == 0 && p.detailCount >= 2) {
+        w[0] *= 0.8;
+      }
+      if (p.skills.length >= 3) w[3] += 0.05;
+      if (p.certificates.isEmpty) {
+        w[4] *= 0.5;
+      } else {
+        w[4] += 0.05;
+      }
+    }
     if (!hasGpa) {
       w[2] += w[1];
       w[1] = 0;
     }
     return normalizeWeights(w);
+  }
+
+  /// 공고 기준일 때 점수와 별개로 먼저 확인할 것. 러프 기준이면 빈 목록.
+  static List<String> eligibilityOf(AppUser user, ReadinessTarget t) {
+    final p = t.posting;
+    if (p == null) return const [];
+    final mine = eduLevelOfUser(user.education);
+    final need = p.education;
+    return [
+      if (need != null && mine != null && mine.index < need.index)
+        '$eligibilityBlockMark공고 대부분이 학력 ${need.label}을 요구해요. 지금 학력(${user.education})으로는 지원이 어려울 수 있어요.',
+      if (p.experiencedOnly)
+        '이 회사 공고는 지금 경력직(${p.careers.first})이 대부분이에요. 신입 공고가 열릴 때를 기다리거나 비슷한 회사 신입 공고도 같이 봐요.',
+      if (p.isThin)
+        '공고 ${p.postingCount}건${p.detailCount == 0 ? '(본문은 이미지라 못 읽음)' : ''}으로 만든 기준이라 참고용이에요.',
+    ];
   }
 
   /// 음수는 0 으로, 합은 1 로
@@ -497,32 +576,62 @@ class ReadinessService {
     return [for (final x in c) x / sum];
   }
 
+  /// [posting]: 관심기업 공고 기준 (AppState.targetCriteria). 없으면 러프 기준으로 계산합니다.
   static ReadinessResult evaluate({
     required AppUser user,
     required DiagnosisProfile diagnosis,
     required List<ActivityRecord> records,
     required List<TeamPost> acceptedTeams,
     required Set<String> doneTeamIds,
+    PostingCriteria? posting,
   }) {
-    final target = targetOf(diagnosis, user);
+    final target = targetOf(diagnosis, user, posting: posting);
     final hasGpa = isUniversity(user.education);
     final w = weightsOf(target, hasGpa: hasGpa);
+    final stage = stageOf(diagnosis);
 
-    final areas = [
-      _portfolio(records, diagnosis, w[0]),
-      _gpa(user, target, w[1]),
-      _language(user, target, diagnosis, w[2]),
-      _jobSkill(records, target, w[3]),
-      _certificate(user, target, w[4]),
-    ];
+    final areas = _fitToSituation(
+      [
+        _portfolio(records, diagnosis, w[0], target, acceptedTeams),
+        _gpa(user, target, w[1]),
+        _language(user, target, diagnosis, w[2]),
+        _jobSkill(records, target, w[3]),
+        _certificate(user, target, w[4]),
+      ],
+      target,
+      stage: stage,
+      smallTime: diagnosis.timeCommitment == '10분 정도',
+    );
 
     final total = areas.fold<double>(0, (sum, a) => sum + a.score * a.weight);
     return ReadinessResult(
       score: total.round().clamp(0, 100),
       areas: areas,
       target: target,
-      stage: stageOf(diagnosis),
+      stage: stage,
+      eligibility: eligibilityOf(user, target),
     );
+  }
+
+  /// 지금 상황(하루 상태·하루 시간)에 맞춰 "지금 할 일"만 작게 바꿉니다. 점수·비중은 그대로.
+  /// 생활 리듬·사람 만나기 단계이거나 하루 10분이면 큰 활동(신청·시험) 대신 10분 안에 끝나는 한 걸음을 줘요.
+  static List<AreaResult> _fitToSituation(List<AreaResult> areas, ReadinessTarget t,
+      {required UserStage stage, required bool smallTime}) {
+    final small = stage == UserStage.rhythm || stage == UserStage.social || smallTime;
+    if (!small) return areas;
+    final what = t.jobName ?? t.interestName ?? t.field ?? '관심 분야';
+    String step(ReadinessArea a) => switch (a) {
+          ReadinessArea.portfolio => '오늘 한 일 한 줄 기록하기',
+          ReadinessArea.grades => '내 정보에 학점만 넣어 두기',
+          ReadinessArea.language => '어학 시험 종류 하나 알아보기',
+          ReadinessArea.jobSkill => '$what 관련 영상 하나 보기',
+          ReadinessArea.certificate => '많이 보는 자격증 이름 하나 찾아보기',
+        };
+    return [
+      for (final a in areas)
+        // 이미 채운 항목(다른 항목 먼저 채우기 안내)은 그대로 둡니다.
+        a.nextAction.isEmpty || a.status == AreaStatus.met ? a : a.copyWith(nextAction: step(a.area)),
+    ];
   }
 
   /// 기록 하나의 근거 점수
@@ -543,7 +652,9 @@ class ReadinessService {
   static String _text(ActivityRecord r) => '${r.title} ${r.raw} ${r.star.s} ${r.star.t} ${r.star.a} ${r.star.r}';
 
   // 포트폴리오: 결과물이 붙은 기록 5개면 100점
-  static AreaResult _portfolio(List<ActivityRecord> records, DiagnosisProfile d, double weight) {
+  // 공고 기준이면 포트폴리오·협업을 언급한 공고 비율을 부족한 점에 같이 알려 줍니다.
+  static AreaResult _portfolio(
+      List<ActivityRecord> records, DiagnosisProfile d, double weight, ReadinessTarget t, List<TeamPost> teams) {
     final ev = [for (final r in records) Evidence(r.title, evidenceWeight(r), _kind(evidenceWeight(r)))]
       ..sort((a, b) => b.weight.compareTo(a.weight));
     final top = ev.take(portfolioNeed).fold<double>(0, (s, e) => s + e.weight);
@@ -555,6 +666,10 @@ class ReadinessService {
       if (withFile < portfolioNeed && ev.isNotEmpty) '결과물(파일·링크)이 붙은 기록이 $withFile개예요. 기록에 결과물을 붙이면 점수가 올라요.',
       if (ev.any((e) => e.weight < 0.6)) '숫자로 된 결과가 없는 기록이 있어요. "몇 번, 몇 %"처럼 결과를 적어 보세요.',
       if (d.hasPortfolio == true && ev.isEmpty) '진단에서 포트폴리오가 있다고 했어요. 활동 기록에 올리면 바로 반영돼요.',
+      if (t.posting case final p? when p.portfolioRate >= 0.5)
+        '${p.company} 공고 ${_pct(p.portfolioRate)}가 포트폴리오·깃허브를 언급해요. 결과물 링크를 꼭 붙여 두세요.',
+      if (t.posting case final p? when p.teamworkRate >= 0.5 && teams.isEmpty && !records.any(_isTeamwork))
+        '${p.company} 공고 ${_pct(p.teamworkRate)}가 협업 경험을 봐요. 팀 프로젝트(STEP 2) 기록이 있으면 좋아요.',
     ];
     return AreaResult(
       area: ReadinessArea.portfolio,
@@ -568,6 +683,10 @@ class ReadinessService {
       howScored: '근거가 좋은 기록 $portfolioNeed개까지 더해요. (첨부 1.0 · 숫자 결과 0.6 · 기록만 0.3) ÷ $portfolioNeed',
     );
   }
+
+  static bool _isTeamwork(ActivityRecord r) => RegExp(r'팀|협업|함께|동료').hasMatch(_text(r));
+
+  static String _pct(double rate) => '${(rate * 100).round()}%';
 
   // 성적: 학점(대학 재학·졸업만)을 목표 대비로
   static AreaResult _gpa(AppUser user, ReadinessTarget t, double weight) {
@@ -597,7 +716,8 @@ class ReadinessService {
           '학점이 목표(${_fmt(t.gpa45)} / 4.5)보다 ${_fmt(t.gpa45 - gpa45)} 낮아요. 졸업했다면 다른 항목으로 채우는 게 빨라요.',
       ],
       nextAction: gpa == null ? '내 정보에 학점 입력하기' : '학점보다 다른 항목 먼저 채우기',
-      howScored: '학점을 4.5 만점으로 바꿔 목표 대비로 계산 (목표: ${_fmt(t.gpa45)} / 4.5)',
+      howScored: '학점을 4.5 만점으로 바꿔 목표 대비로 계산 (목표: ${_fmt(t.gpa45)} / 4.5, '
+          '${t.posting?.minGpa != null ? '공고 필수 학점' : (t.fromPosting ? '공고에 학점 기준이 거의 없어 앱 기준값' : '앱 기준값')})',
       value: gpa45,
       max: 4.5,
       target: t.gpa45,
@@ -627,17 +747,22 @@ class ReadinessService {
           Evidence('${best.$1.exam} ${best.$1.score}${best.$1.exam == 'TOEIC' ? '' : ' (토익 약 ${best.$2}점)'}', 1.0, '입력함'),
       ],
       gaps: [
+        if (t.fromPosting && t.posting!.minEnglish == null)
+          t.posting!.englishPreferred
+              ? '${t.posting!.company} 공고에서 어학은 필수가 아니라 우대예요.'
+              : '${t.posting!.company} 공고에는 어학 기준이 거의 없어요. 다른 항목을 먼저 채워도 돼요.',
         if (best == null)
           d.hasLanguageScore == true
               ? '진단에서 어학 성적이 있다고 했어요. 내 정보에 점수를 넣어 주세요.'
-              : '어학 성적이 없어요. (보통 토익 ${t.toeicCutoff}점 정도 이상을 봐요)',
+              : '어학 성적이 없어요. (${t.posting?.minEnglish != null ? '이 회사 공고는' : '보통'} 토익 ${t.toeicCutoff}점 정도 이상을 봐요)',
         if (toeic != null && toeic < t.toeicCutoff) '서류 커트라인(토익 ${t.toeicCutoff}점 정도)보다 ${t.toeicCutoff - toeic}점 낮아요.',
         if (toeic != null && toeic >= t.toeicCutoff && toeic < t.toeic) '커트라인은 넘었어요. 토익 ${t.toeic}점 정도면 더 좋아요.',
       ],
       nextAction: best == null
           ? (d.hasLanguageScore == true ? '내 정보에 어학 점수 넣기' : '토익스피킹·오픽 시험 일정 확인하기')
           : (toeic! < t.toeicCutoff ? '커트라인 넘길 시험 일정 확인하기' : '어학은 충분해요. 다른 항목 먼저 채우기'),
-      howScored: '가장 좋은 어학 성적을 토익으로 바꿔(대략값) 커트라인(${t.toeicCutoff})을 넘으면 70점부터, 목표(${t.toeic})면 100점',
+      howScored: '가장 좋은 어학 성적을 토익으로 바꿔(대략값) 커트라인(${t.toeicCutoff}, '
+          '${t.posting?.minEnglish != null ? '공고 필수 기준' : '앱 기준값'})을 넘으면 70점부터, 목표(${t.toeic})면 100점',
       value: toeic?.toDouble(),
       max: 990,
       target: t.toeicCutoff.toDouble(),
@@ -646,11 +771,17 @@ class ReadinessService {
 
   // 직무 역량: 희망 직무(없으면 관심 분야)와 관련된 경험 3개면 100점.
   // 목표 직무가 없으면 무엇에 대한 역량인지 판단할 수 없어서 절반만 인정합니다. 분야도 없으면 0점.
+  // 공고 기준이면 공고에 자주 나온 기술 키워드도 "관련 경험" 낱말로 쓰고, 기록에 없는 기술을 알려 줍니다.
   static AreaResult _jobSkill(List<ActivityRecord> records, ReadinessTarget t, double weight) {
+    final postingSkills = [for (final s in t.posting?.skills ?? const <String>[]) if (!s.contains('/')) s];
     final words = [
       ...?fieldKeywords[t.field],
+      ...interestKeywords(t.interestName),
       if (t.jobName != null) ...t.jobName!.split(RegExp(r'\s+')),
+      ...postingSkills,
     ];
+    final allText = records.map((r) => _text(r).toLowerCase()).join(' ');
+    final missingSkills = [for (final s in postingSkills) if (!allText.contains(s.toLowerCase())) s];
     final related = words.isEmpty
         ? <ActivityRecord>[]
         : records.where((r) {
@@ -674,17 +805,23 @@ class ReadinessService {
         else if (noJob) '희망 직무가 없어서 $what 관련 경험을 절반만 인정했어요. 직무를 정하면 제대로 계산돼요.',
         if (ev.length < jobSkillNeed) '$what 관련 경험이 ${ev.length}개예요. $jobSkillNeed개가 목표예요.',
         if (ev.isNotEmpty && ev.every((e) => e.weight < 1.0)) '$what 관련 결과물(수료증·작업물)이 아직 없어요.',
+        if (missingSkills.isNotEmpty)
+          '${t.posting!.company} 공고에 자주 나온 기술 중 기록에 없는 것: ${missingSkills.take(4).join(', ')}',
       ],
-      nextAction: '$what 관련 교육이나 공모전 하나 신청하기',
+      nextAction: missingSkills.isNotEmpty
+          ? '${missingSkills.first} 써 보는 교육·프로젝트 찾기'
+          : '$what 관련 교육이나 공모전 하나 신청하기',
       howScored: '$what 관련 기록 $jobSkillNeed개까지 더해요. (첨부 1.0 · 숫자 결과 0.6 · 기록만 0.3) ÷ $jobSkillNeed · 희망 직무가 없으면 × 0.5',
     );
   }
 
   // 자격증: 목표(분야·공기업)에 맞는 자격증 2개면 100점, 다른 자격증은 1개당 15점(최대 30점)
   static AreaResult _certificate(AppUser user, ReadinessTarget t, double weight) {
+    final postingCerts = t.posting?.certificates ?? const <String>[];
     final words = [
       ...?fieldCertificates[t.field],
       if (t.companyType == '공기업·공공기관') ...publicCertificates,
+      ...postingCerts,
     ];
     bool fits(Certificate c) {
       final name = c.name.replaceAll(' ', '').toUpperCase();
@@ -694,8 +831,8 @@ class ReadinessService {
     final good = [for (final c in user.certificates) if (fits(c)) c];
     final other = [for (final c in user.certificates) if (!fits(c)) c];
     final score = (good.length / certificateNeed * 100 + (other.length * 15).clamp(0, 30)).round().clamp(0, 100);
-    final first = firstCertificate[t.field] ?? '컴퓨터활용능력 2급';
-    final suggest = t.companyType == '공기업·공공기관' ? '$first·한국사능력검정' : first;
+    final first = postingCerts.isNotEmpty ? postingCerts.first : (firstCertificate[t.field] ?? '컴퓨터활용능력 2급');
+    final suggest = t.companyType == '공기업·공공기관' && postingCerts.isEmpty ? '$first·한국사능력검정' : first;
 
     return AreaResult(
       area: ReadinessArea.certificate,
@@ -707,7 +844,11 @@ class ReadinessService {
       ],
       gaps: [
         if (user.certificates.isEmpty) '자격증이 없어요. 내 정보에 있으면 넣어 주세요.',
-        if (good.length < certificateNeed) '목표에서 많이 보는 자격증($suggest 등)이 ${good.length}개예요.',
+        if (good.length < certificateNeed)
+          postingCerts.isNotEmpty
+              ? '${t.posting!.company} 공고에 나온 자격증(${postingCerts.take(3).join(', ')})이 ${good.length}개예요.'
+              : '목표에서 많이 보는 자격증($suggest 등)이 ${good.length}개예요.',
+        if (t.fromPosting && postingCerts.isEmpty) '${t.posting!.company} 공고에는 자격증 이야기가 거의 없어요.',
       ],
       nextAction: good.isEmpty ? '$suggest 시험 일정 확인하기' : '다음 자격증 시험 일정 확인하기',
       howScored: '목표에 맞는 자격증 1개당 50점 ($certificateNeed개면 100점), 다른 자격증은 1개당 15점(최대 30점)',

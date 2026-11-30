@@ -192,7 +192,7 @@ class _AllScreenState extends State<AllScreen> {
                               ),
                               const Spacer(),
                               Text(
-                                'D-${o.dday} · ${o.region}',
+                                '${o.ddayLabel} · ${o.region}',
                                 style: AppText.caption.copyWith(fontSize: 12),
                               ),
                             ],
@@ -214,7 +214,7 @@ class _AllScreenState extends State<AllScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${kindLabel[o.kind]} · D-${o.dday}',
+                      '${kindLabel[o.kind]} · ${o.ddayLabel}',
                       style: AppText.caption.copyWith(fontSize: 11),
                     ),
                     Text(o.title, style: AppText.bodyBold),

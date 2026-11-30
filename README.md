@@ -3,7 +3,9 @@
 한걸음 frontend — 쉬었음 청년에게 STEP 1~4 활동을 추천하는 앱의 화면 골조입니다.
 
 - **Flutter** + provider (전역 상태) + file_picker (기록 첨부)
-- 백엔드 연결 없음. 모든 데이터는 `lib/data/mock_data.dart` 샘플이고, 앱 메모리에만 저장됩니다(앱을 끄면 초기화).
+- 백엔드: **Firebase** (Authentication + Cloud Firestore). 연결 방법은 [docs/firebase-setup.md](docs/firebase-setup.md).
+- STEP 4 채용 공고·관심기업 준비도 기준: 사람인 크롤링 → Firestore (`tool/`). 준비도 판단 기준은 [docs/readiness-criteria.md](docs/readiness-criteria.md).
+  `firebase_options.dart` 가 설정되기 전이나 개발용 미리보기 버튼으로 들어오면 `lib/data/mock_data.dart` 샘플 + 앱 메모리로 동작합니다.
 - 각자 맡은 화면 파일만 고치면 되도록 **화면 1개 = 파일 1개**로 나눠 두었습니다.
 - 한글 폰트는 Pretendard (SIL OFL 1.1)를 `assets/fonts` 에 넣어 두었습니다.
 
@@ -101,7 +103,7 @@ STEP 3 · 도전 목록과 알림은 **온통청년 실제 정책**입니다. �
 - `models.dart` 의 `ProgramDetail` = `hangeoreum_data/programs_ontong_v3.json` 의 `programs[]` 한 건 (v3 스키마)
 - `lib/data/ontong_programs.dart` 는 **자동 생성 파일**이라 직접 고치지 않아요. 지금 신청 가능한 정책만 골라 넣어요.
 - 샘플 날짜(스크랩·모집 마감 등)는 앱을 켠 날 기준으로 계산돼서 항상 최근처럼 보여요. STEP 1 미션에는 마감일이 없어요.
-- 백엔드가 붙으면 `ProgramDetail.fromJson(json)` 으로 서버 응답을 읽고 `program_detail_screen.dart` 의 `findProgramDetail` 만 바꾸면 돼요.
+- 서버 연결 후에는 `tool/daily_sync.py` 가 하루 한 번 Firestore `YouthPolicies` 에 올린 정책을 로그인할 때 받아 STEP 3·알림을 바꿔요 (`AppState.loadYouthPolicies`). 서버에 없으면 아래 파일을 그대로 씁니다. 켜는 법은 [docs/firebase-setup.md](docs/firebase-setup.md) 7번.
 - 온통청년 이용 조건에 따라 상세 화면 아래에 출처와 원문 링크를 표시해요.
 
 **데이터 새로 받기** (인증키는 코드·깃에 넣지 말고 환경변수로)

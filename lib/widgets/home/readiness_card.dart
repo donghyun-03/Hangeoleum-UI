@@ -174,7 +174,8 @@ class DirectionCard extends StatelessWidget {
   /// AI 가 없을 때: 관심 분야가 있으면 대표 직무, 없으면 맛보기 활동 (규칙)
   List<Widget> _ruleContent(BuildContext context, AppState state) {
     final d = state.effectiveDiagnosis;
-    final field = d.interests.isEmpty ? null : d.interests.first;
+    // 관심 분야(예: '재무/회계')를 준비도 기준표 묶음(예: '사무·행정')으로. 대표 직무표가 없는 '기타'는 맛보기 활동으로
+    final field = fieldJobs.containsKey(d.interestGroup) ? d.interestGroup : null;
     final lowEnergy = state.stage == UserStage.rhythm || d.timeCommitment == '10분 정도';
     final majorField = fieldFromMajor(state.user.major);
     if (field != null) {

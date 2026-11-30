@@ -401,6 +401,22 @@ class Opportunity {
   final String? employment; // 정규직 / 계약직 / 인턴
   final String? career; // 신입 / 경력무관
 
+  // 크롤링한 채용 공고 (Firestore JobPostings) 전용
+  /// 원문 링크 (사람인 공고 페이지)
+  final String? url;
+
+  /// 출처 이름 ('사람인')
+  final String? sourceName;
+
+  /// 수집할 때 쓴 관심기업 이름 (사용자의 관심기업과 맞춰 볼 때 사용)
+  final String? company;
+
+  /// 공고에서 뽑은 지원 기준 한 줄씩 (학력 · 학점 · 어학 · 자격증 · 기술)
+  final List<String> requirements;
+
+  /// 상시 채용 (마감일 없음)
+  final bool alwaysOpen;
+
   const Opportunity({
     required this.id,
     required this.step,
@@ -413,7 +429,18 @@ class Opportunity {
     this.period,
     this.employment,
     this.career,
+    this.url,
+    this.sourceName,
+    this.company,
+    this.requirements = const [],
+    this.alwaysOpen = false,
   });
+
+  /// 카드에 보이는 마감 표시
+  String get ddayLabel => alwaysOpen ? '상시' : (dday <= 0 ? '오늘 마감' : 'D-$dday');
+
+  /// 크롤링한 실제 공고인지 (샘플·온통청년이 아님)
+  bool get isCrawled => url != null && sourceName != null;
 }
 
 /// 취업 지원 진행 단계 (지원현황 화면)
@@ -840,6 +867,29 @@ class ProgramDetail {
   /// 상세 데이터가 아직 없는 공고 → 카드 정보로만 채운 상세 (STEP 4 채용은 워크넷 API 연결 전)
   factory ProgramDetail.fromOpportunity(Opportunity o) {
     final today = DateTime.now();
+    if (o.isCrawled) {
+      final conditions = [
+        if (o.career != null) '경력 조건: ${o.career}',
+        ...o.requirements,
+      ];
+      return ProgramDetail(
+        id: o.id,
+        source: 'CRAWL',
+        sourceName: o.sourceName!,
+        name: o.title,
+        organization: o.org,
+        category: kindLabel[o.kind],
+        subCategory: o.field,
+        subCategories: [o.field],
+        provisionMethod: o.employment,
+        regionTopOrg: o.region,
+        description: '${o.sourceName}에 올라온 채용 공고예요. 자세한 내용과 지원은 원문에서 확인해 주세요.',
+        applyPeriodType: o.alwaysOpen ? '상시' : '특정기간',
+        applyEnd: o.alwaysOpen ? null : _ymd(DateTime(today.year, today.month, today.day + o.dday)),
+        extraEligibility: conditions.isEmpty ? null : conditions.join('\n'),
+        refUrls: [o.url!],
+      );
+    }
     return ProgramDetail(
       id: o.id,
       source: 'MOCK',

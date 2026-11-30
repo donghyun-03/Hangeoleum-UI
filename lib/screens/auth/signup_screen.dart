@@ -1,4 +1,5 @@
 // 회원가입 (청년 / 활동기관)
+// 서버(Firebase)가 연결되어 있으면 Firebase Authentication 계정을 만들고 Users/{uid} 문서에 가입 정보를 저장합니다.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -20,9 +21,11 @@ class _SignupScreenState extends State<SignupScreen> {
   String _gender = 'female';
   Education? _education;
   bool _agree = false;
+  bool _busy = false;
+  bool _showPw = false;
   String? _error;
   final _f = {
-    for (final k in ['email', 'name', 'age', 'phone', 'major', 'address', 'addressDetail'])
+    for (final k in ['email', 'password', 'password2', 'name', 'age', 'phone', 'major', 'address', 'addressDetail'])
       k: TextEditingController(),
   };
 
@@ -34,10 +37,15 @@ class _SignupScreenState extends State<SignupScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    final state = context.read<AppState>();
     String? err;
-    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_f['email']!.text)) {
+    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_f['email']!.text.trim())) {
       err = '이메일을 확인해 주세요.';
+    } else if (state.hasBackend && _f['password']!.text.length < 6) {
+      err = '비밀번호는 6자 이상으로 정해 주세요.';
+    } else if (state.hasBackend && _f['password']!.text != _f['password2']!.text) {
+      err = '비밀번호 확인이 맞지 않아요.';
     } else if (_f['name']!.text.trim().isEmpty) {
       err = _role == UserRole.youth ? '이름을 입력해 주세요.' : '기관명을 입력해 주세요.';
     } else if (!_agree) {
@@ -47,11 +55,8 @@ class _SignupScreenState extends State<SignupScreen> {
       setState(() => _error = err);
       return;
     }
-    // TODO(인증): 회원가입 API
-    final state = context.read<AppState>();
-    state.loginAs(_role, diagnosed: _role == UserRole.institution);
-    state.updateUser((u) => u.copyWith(
-          email: _f['email']!.text,
+    AppUser fill(AppUser u) => u.copyWith(
+          email: _f['email']!.text.trim(),
           name: _f['name']!.text.trim(),
           age: int.tryParse(_f['age']!.text) ?? 0,
           gender: _gender,
@@ -60,7 +65,31 @@ class _SignupScreenState extends State<SignupScreen> {
           education: _role == UserRole.youth ? (_education?.label ?? '') : '',
           address: _f['address']!.text,
           addressDetail: _f['addressDetail']!.text,
-        ));
+        );
+
+    if (state.hasBackend) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      final failed = await state.signUp(
+        email: _f['email']!.text,
+        password: _f['password']!.text,
+        role: _role,
+        fill: fill,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = failed;
+      });
+      if (failed != null) return;
+    } else {
+      // 서버 없이 실행 중: 샘플 사용자에 가입 정보를 덮어씁니다. (메모리만)
+      state.loginAs(_role, diagnosed: _role == UserRole.institution);
+      state.updateUser(fill);
+    }
+    if (!mounted) return;
     AppNav.resetTo(context, _role == UserRole.youth ? Routes.diagnosis : Routes.main);
   }
 
@@ -206,7 +235,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      AppButton(label: '가입하기', onPressed: _submit),
+                      AppButton(label: _busy ? '가입 중…' : '가입하기', onPressed: _busy ? null : _submit),
                       const SizedBox(height: 4),
                       Padding(
                         padding: const EdgeInsets.only(top: 16),
@@ -264,6 +293,20 @@ class _SignupScreenState extends State<SignupScreen> {
           ),
           const SizedBox(height: 16),
           LabeledField(label: '이메일', hint: 'example@email.com', controller: _f['email'], keyboardType: TextInputType.emailAddress),
+          const SizedBox(height: 12),
+          LabeledField(
+            label: '비밀번호',
+            hint: '6자 이상',
+            controller: _f['password'],
+            obscure: !_showPw,
+            suffix: IconButton(
+              tooltip: '비밀번호 보기',
+              icon: Icon(_showPw ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18, color: AppColors.subtle),
+              onPressed: () => setState(() => _showPw = !_showPw),
+            ),
+          ),
+          const SizedBox(height: 8),
+          LabeledField(hint: '비밀번호 확인', controller: _f['password2'], obscure: !_showPw),
           const SizedBox(height: 12),
           if (youth) ...[
             Row(children: [

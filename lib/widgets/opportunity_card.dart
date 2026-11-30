@@ -29,7 +29,11 @@ class OpportunityCard extends StatelessWidget {
               Row(children: [
                 Text(head, style: AppText.caption.copyWith(fontSize: 11)),
                 const SizedBox(width: 6),
-                TagBadge('D-${o.dday}', tone: o.dday <= 7 ? BadgeTone.green : BadgeTone.gray),
+                TagBadge(o.ddayLabel, tone: !o.alwaysOpen && o.dday <= 7 ? BadgeTone.green : BadgeTone.gray),
+                if (o.sourceName != null) ...[
+                  const SizedBox(width: 6),
+                  Text(o.sourceName!, style: AppText.caption.copyWith(fontSize: 10.5)),
+                ],
               ]),
               const SizedBox(height: 4),
               Text(o.title, style: AppText.bodyBold, maxLines: 2, overflow: TextOverflow.ellipsis),

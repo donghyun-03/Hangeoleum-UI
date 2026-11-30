@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/interest_groups.dart';
 import '../../models/models.dart';
 import '../../router/main_tabs.dart';
 import '../../state/app_state.dart';
@@ -233,7 +234,14 @@ class _ReportBuilder {
   /// 관심 분야에 맞는 추천 직무 2~3개
   late final List<_Job> jobs = () {
     final picked = <_Job>[];
-    final interests = user.interests.where(_interestJobs.containsKey).toList();
+    // 관심 분야(예: '재무/회계')는 묶음(예: '사무·행정')으로 바꿔서도 찾아봅니다
+    final interests = {
+      for (final i in user.interests)
+        if (_interestJobs.containsKey(i))
+          i
+        else if (interestGroupOf(i) case final g? when _interestJobs.containsKey(g))
+          g,
+    }.toList();
     for (final i in interests) {
       final m = _interestJobs[i]!;
       for (final j in m.jobs) {
