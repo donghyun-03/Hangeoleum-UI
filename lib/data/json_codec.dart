@@ -260,7 +260,9 @@ Opportunity? jobPostingFromJson(String id, Map<String, dynamic> j, {DateTime? no
     id: id,
     step: 4,
     kind: OpportunityKind.job,
-    field: sectors.isNotEmpty ? sectors.first : (asStrOrNull(j['job']) ?? asStrOrNull(j['field']) ?? '채용'),
+    // 관심 분야별 신입 공고(피드)는 관심 분야 이름(예: 재무/회계)으로 묶어서 '직무' 필터·추천순에 써요
+    field: asStrOrNull(j['interest']) ??
+        (sectors.isNotEmpty ? sectors.first : (asStrOrNull(j['job']) ?? asStrOrNull(j['field']) ?? '채용')),
     title: asStr(j['title']),
     org: asStrOrNull(j['corp']) ?? asStr(j['company']),
     region: asStrOrNull(j['region']) ?? '지역 정보 없음',

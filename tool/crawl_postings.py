@@ -9,6 +9,11 @@
   - 결과 JSON 은 앱 저장소(깃)에 올리지 말고 hangeoreum_data/postings/ 처럼 바깥 폴더에 둔다.
   - 실제 서비스에서는 공식 API(고용24 OPEN-API 채용정보 등)로 바꿔야 한다.
 
+STEP 4 공고 피드 (관심 분야별 신입 공고, tool/daily_sync.py 의 feed 작업이 하루 한 번 부름)
+    crawl_feed() : 앱의 관심 분야 16개(lib/data/diagnosis_data.dart kInterestFields)마다 검색어 하나로
+                   1페이지만 보고, 신입·경력무관 공고를 분야당 최대 4건, 상세는 분야당 1건만 본다.
+                   (검색 16번 + 상세 16번 ≈ 요청 32번, 3초 간격이면 2분 정도)
+
 실행 (저장소 루트에서)
     python tool/crawl_postings.py --company 네이버 --job 백엔드 --field IT·데이터 --out ../hangeoreum_data/postings
     python tool/upload_to_firestore.py --key <서비스계정키.json> ../hangeoreum_data/postings/네이버_백엔드.json
@@ -208,6 +213,102 @@ class Fetcher:
         finally:
             self.last = time.time()
         return body
+
+
+# ───────────────────────── STEP 4 공고 피드 (관심 분야별 신입 공고)
+
+# 관심 분야(앱 kInterestFields) → 사람인 검색어
+FEED_KEYWORDS = {
+    "기획/전략/경영": "경영기획 신입",
+    "인사/총무": "인사총무 신입",
+    "재무/회계": "회계 신입",
+    "마케팅/운영/홍보": "마케팅 신입",
+    "전시/컨벤션": "전시 컨벤션 신입",
+    "영업/고객상담": "영업 신입",
+    "상품기획/MD": "상품기획 MD 신입",
+    "구매/자재/재고": "구매 자재 신입",
+    "무역사무/수출입": "무역사무 신입",
+    "디자인": "디자이너 신입",
+    "생산/제조": "생산관리 신입",
+    "자동차/조선/기계": "기계설계 신입",
+    "반도체/디스플레이": "반도체 신입",
+    "연구개발/설계": "연구원 신입",
+    "IT/개발/데이터": "개발자 신입",
+    "금융권": "금융 신입",
+}
+
+# 관심 분야 → 앱 준비도 기준표 묶음 (lib/data/interest_groups.dart 와 같게)
+FEED_FIELD = {
+    "IT/개발/데이터": "IT·데이터",
+    "디자인": "디자인·영상",
+    "생산/제조": "기타",
+    "자동차/조선/기계": "기타",
+    "반도체/디스플레이": "기타",
+    "연구개발/설계": "기타",
+}
+
+
+def is_entry_level(career):
+    """신입·경력무관이거나 경력 표기가 없으면 True ('신입·경력', '경력무관' 포함)"""
+    return not career or "신입" in career or "무관" in career
+
+
+def feed_postings(items, interest, per_field=4, details=1, fetcher=None, seen=None):
+    """검색 결과 → 신입 공고 최대 per_field 건 (앞에서 details 건만 상세 본문까지 봄)"""
+    seen = set() if seen is None else seen
+    out = []
+    for it in items:
+        if len(out) >= per_field:
+            break
+        fields = posting_fields(it["conditions"])
+        if it["id"] in seen or not is_entry_level(fields["career"]) or not it["corp"]:
+            continue
+        seen.add(it["id"])
+        text = ""
+        if fetcher and len(out) < details:
+            text = strip_tags(fetcher.get(DETAIL.format(id=it["id"])))
+        out.append({
+            "id": it["id"],
+            "url": VIEW.format(id=it["id"]),
+            "corp": it["corp"],
+            "title": it["title"],
+            "conditions": it["conditions"],
+            "sectors": it["sectors"],
+            "deadline": deadline_from(it.get("dateText", "")),
+            **fields,
+            "extracted": extract(it["conditions"], it["sectors"], text),
+            "interest": interest,
+        })
+    return out
+
+
+def crawl_feed(interests=None, per_field=4, details=1, delay=3.0, pages_html=None, log=print):
+    """관심 분야별 신입 공고 → {"source", "fetchedAt", "feeds": [{interest, keyword, field, postings}]}
+
+    pages_html: {관심 분야: 검색 결과 HTML} 을 주면 네트워크 없이 (테스트용)
+    """
+    per_field = min(max(per_field, 1), 8)
+    details = min(max(details, 0), 3)
+    fetcher = None if pages_html is not None else Fetcher(delay)
+    seen = set()
+    feeds = []
+    for interest in interests or list(FEED_KEYWORDS):
+        keyword = FEED_KEYWORDS.get(interest, interest)
+        if pages_html is not None:
+            items = parse_search(pages_html.get(interest, ""))
+        else:
+            try:
+                items = parse_search(fetcher.get(SEARCH.format(q=urllib.parse.quote(keyword), page=1)))
+            except SystemExit:
+                raise  # robots.txt 에서 막히면 전체 중단
+            except Exception as e:  # noqa: BLE001 — 한 분야가 실패해도 다음 분야는 계속
+                log(f"  {interest}: 검색 실패 ({type(e).__name__})")
+                continue
+        postings = feed_postings(items, interest, per_field, details, fetcher, seen)
+        log(f"  {interest} ({keyword}): 신입 공고 {len(postings)}건")
+        feeds.append({"interest": interest, "keyword": keyword, "field": FEED_FIELD.get(interest, "사무·행정"),
+                      "postings": postings})
+    return {"source": "saramin", "fetchedAt": date.today().isoformat(), "feeds": feeds}
 
 
 # ───────────────────────── 실행

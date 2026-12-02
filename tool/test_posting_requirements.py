@@ -11,7 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from datetime import date  # noqa: E402
 
 from crawl_postings import (  # noqa: E402
+    FEED_KEYWORDS,
     corp_matches,
+    crawl_feed,
+    is_entry_level,
     deadline_from,
     field_of,
     job_matches,
@@ -19,7 +22,7 @@ from crawl_postings import (  # noqa: E402
     posting_fields,
     strip_tags,
 )
-from upload_to_firestore import build_docs, criteria_key, expired  # noqa: E402
+from upload_to_firestore import build_docs, criteria_key, expired, feed_docs, feed_to_write  # noqa: E402
 from posting_requirements import (  # noqa: E402
     aggregate,
     edu_from_condition,
@@ -194,6 +197,53 @@ class PostingListTest(unittest.TestCase):
         self.assertEqual(field_of(None, None, "백엔드"), "IT·데이터")
         self.assertEqual(field_of(None, None, "회계 사무"), "사무·행정")
         self.assertEqual(field_of(None, None, "요리"), "기타")
+
+
+class FeedTest(unittest.TestCase):
+    """STEP 4 피드 (관심 분야별 신입 공고)"""
+
+    def test_keywords_cover_app_interests(self):
+        # lib/data/diagnosis_data.dart kInterestFields 와 같은 16개
+        self.assertEqual(len(FEED_KEYWORDS), 16)
+        self.assertIn("IT/개발/데이터", FEED_KEYWORDS)
+
+    def test_entry_level(self):
+        self.assertTrue(is_entry_level("신입"))
+        self.assertTrue(is_entry_level("신입·경력"))
+        self.assertTrue(is_entry_level("경력무관"))
+        self.assertTrue(is_entry_level(None))
+        self.assertFalse(is_entry_level("경력 3년↑"))
+
+    def test_crawl_feed_offline(self):
+        senior = SEARCH_HTML.replace('value="111"', 'value="333"').replace("<span>신입</span>", "<span>경력 3년↑</span>")
+        feed = crawl_feed(
+            interests=["IT/개발/데이터", "디자인"],
+            per_field=4,
+            pages_html={"IT/개발/데이터": SEARCH_HTML, "디자인": SEARCH_HTML + senior},
+            log=lambda *_: None,
+        )
+        it, design = feed["feeds"]
+        self.assertEqual([p["id"] for p in it["postings"]], ["111", "222"])  # 신입 · 경력무관
+        self.assertEqual(it["field"], "IT·데이터")
+        self.assertEqual(design["postings"], [], msg="이미 다른 분야에서 받은 공고는 빼고, 경력 공고도 뺌")
+
+        docs = feed_docs(feed)
+        self.assertEqual([pid for pid, _ in docs], ["saramin_111", "saramin_222"])
+        doc = docs[0][1]
+        self.assertTrue(doc["feed"])
+        self.assertEqual(doc["interest"], "IT/개발/데이터")
+        self.assertEqual(doc["company"], doc["corp"])  # 피드는 공고의 회사 이름 그대로
+        self.assertNotIn("criteriaKey", doc)
+
+    def test_feed_does_not_touch_company_postings(self):
+        docs = [("saramin_1", {}), ("saramin_2", {}), ("saramin_3", {})]
+        existing = {"saramin_1": False, "saramin_2": True}  # 1 = 관심기업 수집 공고, 2 = 예전 피드
+        self.assertEqual([pid for pid, _ in feed_to_write(docs, existing)], ["saramin_2", "saramin_3"])
+
+    def test_feed_expires_after_few_days(self):
+        today = date(2026, 12, 2)
+        self.assertFalse(expired({"feed": True, "deadline": "2026-12-31", "fetchedAt": "2026-11-30"}, today))
+        self.assertTrue(expired({"feed": True, "deadline": "2026-12-31", "fetchedAt": "2026-11-20"}, today))
 
 
 class UploadDocsTest(unittest.TestCase):

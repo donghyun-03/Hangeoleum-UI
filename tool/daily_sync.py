@@ -9,6 +9,7 @@
 
 하는 일 (순서대로, --only 로 골라서 실행 가능)
   ontong   온통청년 정책 전체 받기 → 변환 → STEP 3·마감 임박·새 소식 고르기 → YouthPolicies (바뀐 것만 씀)
+  feed     관심 분야 16개별 신입 공고 (분야당 최대 4건) → JobPostings — STEP 4 가 관심기업 없이도 채워짐
   requests 앱에서 들어온 "공고 기준 요청"(CrawlRequests) 처리 (최대 3건, 사람인 요청 사이 3초)
   recrawl  수집한 지 7일 지난 관심기업 기준 다시 수집 (하루 최대 2건)
   prune    마감 지난 JobPostings 지우기
@@ -34,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-TASKS = ("ontong", "requests", "recrawl", "prune")
+TASKS = ("ontong", "feed", "requests", "recrawl", "prune")
 GATE_ENV = "HANGEOLEUM_SYNC_ENABLED"
 
 
@@ -48,6 +49,9 @@ def plan_text(tasks, a):
     if "ontong" in tasks:
         lines.append(f"  ontong   온통청년 API 전체 수집 (페이지당 100건, 약 30~40번 호출) → STEP 3 {a.step3}건 · 마감 임박 · 새 소식"
                      " → YouthPolicies 바뀐 문서만 쓰기")
+    if "feed" in tasks:
+        lines.append(f"  feed     관심 분야 16개 × 사람인 검색 1번 + 상세 {a.feed_details}번 (요청 사이 {a.delay:g}초)"
+                     f" → 분야당 신입 공고 최대 {a.feed_per_field}건 → JobPostings")
     if "requests" in tasks:
         lines.append(f"  requests CrawlRequests pending 최대 {a.limit}건 → 사람인 검색·상세 (요청 사이 {a.delay:g}초)")
     if "recrawl" in tasks:
@@ -95,6 +99,8 @@ def main(argv=None):
     ap.add_argument("--from-raw", help="이미 받아 둔 온통청년 raw JSON 으로 고르기 결과만 출력 (API·Firestore 안 씀)")
     ap.add_argument("--save-raw", help="받은 온통청년 raw 를 이 경로에 저장 (저장소 밖 권장)")
     ap.add_argument("--step3", type=int, default=60, help="STEP 3 에 올릴 정책 수")
+    ap.add_argument("--feed-per-field", type=int, default=4, help="피드: 관심 분야당 공고 수 (1~8)")
+    ap.add_argument("--feed-details", type=int, default=1, help="피드: 관심 분야당 상세 본문까지 볼 공고 수 (0~3)")
     ap.add_argument("--limit", type=int, default=3, help="CrawlRequests 처리 수 (최대 5)")
     ap.add_argument("--recrawl", type=int, default=2, help="다시 수집할 관심기업 기준 수 (최대 5)")
     ap.add_argument("--stale-days", type=int, default=7)
@@ -128,7 +134,7 @@ def main(argv=None):
     if "ontong" in tasks and not os.environ.get("ONTONG_API_KEY", "").strip():
         ap.error("ontong 작업에는 환경변수 ONTONG_API_KEY 가 필요해요")
 
-    from upload_to_firestore import connect, process_requests, prune, recrawl, stale_criteria
+    from upload_to_firestore import connect, process_requests, prune, recrawl, run_feed, stale_criteria
 
     db = connect(a.key) if a.key else None
     print(f"== 한걸음 daily sync {date.today().isoformat()} ({'dry-run' if a.dry_run else '실행'}) ==")
@@ -148,6 +154,10 @@ def main(argv=None):
     if "ontong" in tasks:
         step("ontong", lambda: run_ontong(db, a))
     needs_db = db is not None
+    if "feed" in tasks:
+        # dry-run 이면 db 없이도 수집 결과만 출력
+        step("feed", lambda: run_feed(db, per_field=a.feed_per_field, details=a.feed_details, delay=a.delay,
+                                      dry_run=a.dry_run or db is None))
     if "requests" in tasks:
         if needs_db:
             step("requests", lambda: process_requests(db, limit=min(max(a.limit, 1), 5), delay=a.delay, dry_run=a.dry_run))

@@ -1,5 +1,6 @@
 # 한걸음 하루 한 번 서버 데이터 갱신 (tool/daily_sync.py)
-#   온통청년 정책 → YouthPolicies, 앱 요청 공고 수집, 오래된 관심기업 기준 다시 수집, 마감 공고 지우기
+#   온통청년 정책 → YouthPolicies, 관심 분야별 신입 공고(STEP 4 피드), 앱 요청 공고 수집,
+#   오래된 관심기업 기준 다시 수집, 마감 공고 지우기
 #
 # ⚠ 지금은 꺼져 있어요. 아래 두 가지를 다 해야 실제로 돌아갑니다.
 #   1) 저장소 Settings → Secrets and variables → Actions
@@ -18,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 실행할 작업 (쉼표로) ontong,requests,recrawl,prune
+        description: 실행할 작업 (쉼표로) ontong,feed,requests,recrawl,prune
         required: false
-        default: ontong,requests,recrawl,prune
+        default: ontong,feed,requests,recrawl,prune
       dry_run:
         description: Firestore 에 쓰지 않고 결과만 보기
         type: boolean
@@ -51,7 +52,7 @@ jobs:
         env:
           HANGEOLEUM_SYNC_ENABLED: ${{ vars.DAILY_SYNC_ENABLED == 'true' && '1' || '0' }}
           ONTONG_API_KEY: ${{ secrets.ONTONG_API_KEY }}
-          ONLY: ${{ inputs.only || 'ontong,requests,recrawl,prune' }}
+          ONLY: ${{ inputs.only || 'ontong,feed,requests,recrawl,prune' }}
           DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: python tool/daily_sync.py --run --key "$RUNNER_TEMP/key.json" --only "$ONLY" $DRY
       - name: 키 지우기
