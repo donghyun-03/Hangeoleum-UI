@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
@@ -19,7 +20,9 @@ import '../../widgets/common.dart';
 /// TODO(API): 서버에서 프로그램 상세 조회로 교체 (응답 → ProgramDetail.fromJson)
 ProgramDetail? findProgramDetail(AppState state, String id) {
   if (findOntongProgram(id) case final p?) return p;
-  if (findOpportunity(id) case final o?) return ProgramDetail.fromOpportunity(o);
+  if (findOpportunity(id) case final o?) {
+    return ProgramDetail.fromOpportunity(o);
+  }
   for (final p in state.programs) {
     if (p.id == id) return ProgramDetail.fromRegistered(p);
   }
@@ -37,7 +40,11 @@ class ProgramDetailScreen extends StatelessWidget {
     if (p == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('프로그램 상세')),
-        body: const EmptyState(icon: Icons.search_off, title: '프로그램을 찾을 수 없어요', desc: '마감되었거나 삭제된 프로그램일 수 있어요.'),
+        body: const EmptyState(
+          icon: Icons.search_off,
+          title: '프로그램을 찾을 수 없어요',
+          desc: '마감되었거나 삭제된 프로그램일 수 있어요.',
+        ),
       );
     }
 
@@ -48,8 +55,12 @@ class ProgramDetailScreen extends StatelessWidget {
     final scrapped = opportunity != null && state.isScrapped(programId);
     final registered = p.source == '기관';
     // 홈 '나의 활동'에 추가할 수 있는 공고 (STEP 3·4, 마감 전)
-    final homeAddable = opportunity != null && (opportunity.step == 3 || opportunity.step == 4) && !closed;
-    final inHome = opportunity != null &&
+    final homeAddable =
+        opportunity != null &&
+        (opportunity.step == 3 || opportunity.step == 4) &&
+        !closed;
+    final inHome =
+        opportunity != null &&
         state.isHomeOpportunityAdded(programId) &&
         !state.isActivityStopped(step: opportunity.step, activityId: programId);
 
@@ -63,9 +74,15 @@ class ProgramDetailScreen extends StatelessWidget {
               tooltip: scrapped ? '스크랩 취소' : '스크랩',
               onPressed: () {
                 state.toggleScrap(programId);
-                showToast(context, scrapped ? '스크랩을 취소했어요' : '스크랩했어요. 스크랩 탭에서 모아 볼 수 있어요');
+                showToast(
+                  context,
+                  scrapped ? '스크랩을 취소했어요' : '스크랩했어요. 스크랩 탭에서 모아 볼 수 있어요',
+                );
               },
-              icon: Icon(scrapped ? Icons.bookmark : Icons.bookmark_border, color: scrapped ? AppColors.green : AppColors.muted),
+              icon: Icon(
+                scrapped ? Icons.bookmark : Icons.bookmark_border,
+                color: scrapped ? AppColors.green : AppColors.muted,
+              ),
             ),
         ],
       ),
@@ -78,16 +95,19 @@ class ProgramDetailScreen extends StatelessWidget {
                   // 추가 버튼은 내용만큼만, 신청 버튼이 남은 폭을 다 씀
                   if (homeAddable) ...[
                     AppButton(
-                        label: inHome ? '추가됨' : '활동 추가',
-                        icon: inHome ? Icons.check : Icons.add,
-                        expand: false,
-                        variant: ButtonVariant.outline,
-                        onPressed: inHome
-                            ? null
-                            : () {
-                                state.addHomeOpportunity(id: programId, step: opportunity.step);
-                                showToast(context, '홈 나의 활동에 추가했어요');
-                              },
+                      label: inHome ? '추가됨' : '활동 추가',
+                      icon: inHome ? Icons.check : Icons.add,
+                      expand: false,
+                      variant: ButtonVariant.outline,
+                      onPressed: inHome
+                          ? null
+                          : () {
+                              state.addHomeOpportunity(
+                                id: programId,
+                                step: opportunity.step,
+                              );
+                              showToast(context, '홈 나의 활동에 추가했어요');
+                            },
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -120,7 +140,8 @@ class ProgramDetailScreen extends StatelessWidget {
           if (p.description == null && p.benefit == null) ...[
             const SectionTitle('지원 내용'),
             Text('상세 내용이 아직 없어요.', style: AppText.small),
-            if (p.source == 'MOCK') const TodoBox('상세 데이터 연결 전 (STEP 4 채용은 워크넷 API 예정)'),
+            if (p.source == 'MOCK')
+              const TodoBox('상세 데이터 연결 전 (STEP 4 채용은 워크넷 API 예정)'),
           ] else ...[
             // 설명과 지원 내용이 같은 정책이 많아서 같으면 하나만 보여 줌
             if (p.description != null) ...[
@@ -134,28 +155,37 @@ class ProgramDetailScreen extends StatelessWidget {
           ],
 
           const SectionTitle('지원 대상'),
-          if (state.user.role == UserRole.youth) _MyMatch(p: p, user: state.user),
+          if (state.user.role == UserRole.youth)
+            _MyMatch(p: p, user: state.user),
           _Eligibility(p: p),
 
-          if (p.applyMethod != null || p.screeningMethod != null || p.documents != null) ...[
+          if (p.applyMethod != null ||
+              p.screeningMethod != null ||
+              p.documents != null) ...[
             const SectionTitle('신청 방법'),
             if (p.applyMethod != null) _TextBlock('신청 방법', p.applyMethod!),
-            if (p.screeningMethod != null) _TextBlock('심사 방법', p.screeningMethod!),
+            if (p.screeningMethod != null)
+              _TextBlock('심사 방법', p.screeningMethod!),
             if (p.documents != null) _TextBlock('제출 서류', p.documents!),
           ],
 
           const SectionTitle('기간 · 모집'),
           _InfoRow('신청 기간', _applyPeriodLabel(p)),
           _InfoRow('사업 기간', _bizPeriodLabel(p)),
-          if (p.supportCount != null) _InfoRow('모집 인원', '${_comma(p.supportCount!)}명'),
+          if (p.supportCount != null)
+            _InfoRow('모집 인원', '${_comma(p.supportCount!)}명'),
           if (p.isFirstComeFirstServed == true) const _InfoRow('선정 방식', '선착순'),
 
           if (p.keywords.isNotEmpty || p.subCategories.isNotEmpty) ...[
             const SectionTitle('키워드'),
-            ChipWrap(children: [
-              for (final c in p.subCategories) TagBadge(c, tone: BadgeTone.green),
-              for (final k in p.keywords) TagBadge('#$k', tone: BadgeTone.gray),
-            ]),
+            ChipWrap(
+              children: [
+                for (final c in p.subCategories)
+                  TagBadge(c, tone: BadgeTone.green),
+                for (final k in p.keywords)
+                  TagBadge('#$k', tone: BadgeTone.gray),
+              ],
+            ),
           ],
 
           if (p.etc != null) ...[
@@ -187,7 +217,10 @@ class _Summary extends StatelessWidget {
     ].join(' › ');
     final orgLine = [
       if (p.organization != null) p.organization!,
-      if (p.organizationRole == '운영기관' && p.supervisingOrg != null && p.supervisingOrg != p.organization) '주관 ${p.supervisingOrg}',
+      if (p.organizationRole == '운영기관' &&
+          p.supervisingOrg != null &&
+          p.supervisingOrg != p.organization)
+        '주관 ${p.supervisingOrg}',
     ].join(' · ');
     final tags = [
       if (p.providerGroup != null) p.providerGroup!,
@@ -195,36 +228,80 @@ class _Summary extends StatelessWidget {
     ];
 
     return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (step != null) TagBadge('STEP $step', tone: BadgeTone.dark),
-          TagBadge(statusText, tone: statusTone),
-          if (categoryLine.isNotEmpty) Text(categoryLine, style: AppText.caption.copyWith(fontSize: 11)),
-        ]),
-        const SizedBox(height: 8),
-        Text(p.name, style: AppText.h2),
-        if (orgLine.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(orgLine, style: AppText.small),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (step != null) TagBadge('STEP $step', tone: BadgeTone.dark),
+              TagBadge(statusText, tone: statusTone),
+              if (categoryLine.isNotEmpty)
+                Text(
+                  categoryLine,
+                  style: AppText.caption.copyWith(fontSize: 11),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(p.name, style: AppText.h2),
+          if (orgLine.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(orgLine, style: AppText.small),
+          ],
+          if (tags.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ChipWrap(
+              children: [
+                for (final t in tags) TagBadge(t, tone: BadgeTone.gray),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          const Divider(),
+          const SizedBox(height: 12),
+          // 한눈에 보기 (2 × 2)
+          Row(
+            children: [
+              Expanded(
+                child: _Quick(
+                  icon: Icons.event_outlined,
+                  label: '신청 기간',
+                  value: _applyShort(p),
+                ),
+              ),
+              Expanded(
+                child: _Quick(
+                  icon: Icons.place_outlined,
+                  label: '지역',
+                  value: p.regionLabel,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _Quick(
+                  icon: Icons.person_outline,
+                  label: '나이',
+                  value: p.ageLabel,
+                ),
+              ),
+              Expanded(
+                child: _Quick(
+                  icon: Icons.card_giftcard_outlined,
+                  label: '지원 방식',
+                  value: p.provisionMethod ?? p.category ?? '-',
+                ),
+              ),
+            ],
+          ),
         ],
-        if (tags.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          ChipWrap(children: [for (final t in tags) TagBadge(t, tone: BadgeTone.gray)]),
-        ],
-        const SizedBox(height: 14),
-        const Divider(),
-        const SizedBox(height: 12),
-        // 한눈에 보기 (2 × 2)
-        Row(children: [
-          Expanded(child: _Quick(icon: Icons.event_outlined, label: '신청 기간', value: _applyShort(p))),
-          Expanded(child: _Quick(icon: Icons.place_outlined, label: '지역', value: p.regionLabel)),
-        ]),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: _Quick(icon: Icons.person_outline, label: '나이', value: p.ageLabel)),
-          Expanded(child: _Quick(icon: Icons.card_giftcard_outlined, label: '지원 방식', value: p.provisionMethod ?? p.category ?? '-')),
-        ]),
-      ]),
+      ),
     );
   }
 }
@@ -237,16 +314,27 @@ class _Quick extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 17, color: AppColors.subtle),
-      const SizedBox(width: 6),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: AppText.caption.copyWith(fontSize: 11)),
-          Text(value, style: AppText.bodyBold.copyWith(fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
-        ]),
-      ),
-    ]);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 17, color: AppColors.subtle),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: AppText.caption.copyWith(fontSize: 11)),
+              Text(
+                value,
+                style: AppText.bodyBold.copyWith(fontSize: 13),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -267,23 +355,45 @@ class _ServiceInfo extends StatelessWidget {
     final reviewed = p.reviewStatus == '검수 완료';
 
     return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.auto_awesome, size: 16, color: AppColors.green),
-          const SizedBox(width: 6),
-          Expanded(child: Text('한걸음 분류', style: AppText.bodyBold.copyWith(fontSize: 13))),
-          if (p.reviewStatus != null) TagBadge(p.reviewStatus!, tone: reviewed ? BadgeTone.green : BadgeTone.amber),
-        ]),
-        const SizedBox(height: 6),
-        Text(items.join('  ·  '), style: AppText.small.copyWith(color: AppColors.ink)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome, size: 16, color: AppColors.green),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '한걸음 분류',
+                  style: AppText.bodyBold.copyWith(fontSize: 13),
+                ),
+              ),
+              if (p.reviewStatus != null)
+                TagBadge(
+                  p.reviewStatus!,
+                  tone: reviewed ? BadgeTone.green : BadgeTone.amber,
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            items.join('  ·  '),
+            style: AppText.small.copyWith(color: AppColors.ink),
+          ),
+        ],
+      ),
     );
   }
 }
 
 // ───────────────────────── 가운데
 
-const _bodyText = TextStyle(fontFamily: 'Pretendard', fontSize: 13.5, height: 1.65, color: AppColors.ink);
+const _bodyText = TextStyle(
+  fontFamily: 'Pretendard',
+  fontSize: 13.5,
+  height: 1.65,
+  color: AppColors.ink,
+);
 
 /// 긴 설명은 접어 두고 '더보기'로 펼침
 class _ExpandableText extends StatefulWidget {
@@ -299,21 +409,34 @@ class _ExpandableTextState extends State<_ExpandableText> {
 
   @override
   Widget build(BuildContext context) {
-    final long = widget.text.length > 200 || '\n'.allMatches(widget.text).length > 6;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(
-        widget.text,
-        style: _bodyText,
-        maxLines: long && !_open ? 7 : null,
-        overflow: long && !_open ? TextOverflow.ellipsis : null,
-      ),
-      if (long)
-        TextButton(
-          onPressed: () => setState(() => _open = !_open),
-          style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 32)),
-          child: Text(_open ? '접기' : '더보기', style: AppText.caption.copyWith(fontSize: 12.5, color: AppColors.green)),
+    final long =
+        widget.text.length > 200 || '\n'.allMatches(widget.text).length > 6;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.text,
+          style: _bodyText,
+          maxLines: long && !_open ? 7 : null,
+          overflow: long && !_open ? TextOverflow.ellipsis : null,
         ),
-    ]);
+        if (long)
+          TextButton(
+            onPressed: () => setState(() => _open = !_open),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 32),
+            ),
+            child: Text(
+              _open ? '접기' : '더보기',
+              style: AppText.caption.copyWith(
+                fontSize: 12.5,
+                color: AppColors.green,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -329,14 +452,26 @@ class _MyMatch extends StatelessWidget {
     final region = p.regionMatches(user.address);
     return AppCard(
       color: AppColors.greenLight,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('내 조건으로 보면', style: AppText.bodyBold.copyWith(fontSize: 13, color: AppColors.greenDark)),
-        const SizedBox(height: 6),
-        _MatchLine(ok: p.ageMatches(user.age), text: '나이 · 만 ${user.age}세'),
-        _MatchLine(ok: region, text: '지역 · $myRegion'),
-        const SizedBox(height: 4),
-        Text('나이·지역만 비교했어요. 정확한 자격은 원문에서 꼭 확인해 주세요.', style: AppText.caption.copyWith(fontSize: 11)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '내 조건으로 보면',
+            style: AppText.bodyBold.copyWith(
+              fontSize: 13,
+              color: AppColors.greenDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          _MatchLine(ok: p.ageMatches(user.age), text: '나이 · 만 ${user.age}세'),
+          _MatchLine(ok: region, text: '지역 · $myRegion'),
+          const SizedBox(height: 4),
+          Text(
+            '나이·지역만 비교했어요. 정확한 자격은 원문에서 꼭 확인해 주세요.',
+            style: AppText.caption.copyWith(fontSize: 11),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -357,12 +492,23 @@ class _MatchLine extends StatelessWidget {
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 6),
-        Expanded(child: Text(text, style: AppText.body.copyWith(fontSize: 13))),
-        Text(result, style: AppText.small.copyWith(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
-      ]),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: AppText.body.copyWith(fontSize: 13)),
+          ),
+          Text(
+            result,
+            style: AppText.small.copyWith(
+              fontSize: 12,
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -383,17 +529,30 @@ class _Eligibility extends StatelessWidget {
       ('혼인', p.marriageCondition),
       ('소득', _incomeLabel(p)),
     ];
-    final free = [for (final (label, v) in conditional) if (v == null) label];
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _InfoRow('나이', p.ageLabel),
-      _InfoRow('지역', p.isNationwide || p.regionNames.length <= 3 ? p.regionLabel : p.regionNames.join(', ')),
+    final free = [
       for (final (label, v) in conditional)
-        if (v != null) _InfoRow(label, v),
-      if (free.isNotEmpty) _InfoRow('제한 없음', free.join(' · '), muted: true),
-      if (p.extraEligibility != null) _TextBlock('추가 자격', p.extraEligibility!),
-      if (p.excludedTargets != null) _TextBlock('참여 제한 대상', p.excludedTargets!, warn: true),
-    ]);
+        if (v == null) label,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _InfoRow('나이', p.ageLabel),
+        _InfoRow(
+          '지역',
+          p.isNationwide || p.regionNames.length <= 3
+              ? p.regionLabel
+              : p.regionNames.join(', '),
+        ),
+        for (final (label, v) in conditional)
+          if (v != null) _InfoRow(label, v),
+        if (free.isNotEmpty) _InfoRow('제한 없음', free.join(' · '), muted: true),
+        if (p.extraEligibility != null)
+          _TextBlock('추가 자격', p.extraEligibility!),
+        if (p.excludedTargets != null)
+          _TextBlock('참여 제한 대상', p.excludedTargets!, warn: true),
+      ],
+    );
   }
 }
 
@@ -408,12 +567,24 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 76, child: Text(label, style: AppText.small.copyWith(fontSize: 12.5))),
-        Expanded(
-          child: Text(value, style: AppText.body.copyWith(fontSize: 13.5, color: muted ? AppColors.muted : AppColors.ink)),
-        ),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 76,
+            child: Text(label, style: AppText.small.copyWith(fontSize: 12.5)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: AppText.body.copyWith(
+                fontSize: 13.5,
+                color: muted ? AppColors.muted : AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -429,11 +600,20 @@ class _TextBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: AppText.small.copyWith(fontSize: 12.5, color: warn ? AppColors.red : AppColors.muted)),
-        const SizedBox(height: 2),
-        Text(text, style: _bodyText),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppText.small.copyWith(
+              fontSize: 12.5,
+              color: warn ? AppColors.red : AppColors.muted,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(text, style: _bodyText),
+        ],
+      ),
     );
   }
 }
@@ -450,45 +630,83 @@ class _SourceFooter extends StatelessWidget {
     final links = {if (p.applyUrl != null) p.applyUrl!, ...p.refUrls};
     return Padding(
       padding: const EdgeInsets.only(top: 24),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Divider(),
-        const SizedBox(height: 12),
-        Text(
-          [
-            '출처 ${p.sourceName}',
-            if (p.originalId != null) '정책번호 ${p.originalId}',
-            if (modified != null) '최종 수정 ${modified.length >= 10 ? modified.substring(0, 10) : modified}',
-            if (p.viewCount != null) '조회 ${_comma(p.viewCount!)}',
-          ].join(' · '),
-          style: AppText.caption,
-        ),
-        for (final url in links)
-          InkWell(
-            onTap: () => _copyLink(context, url, '원문 링크를 복사했어요'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(children: [
-                const Icon(Icons.link, size: 15, color: AppColors.muted),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text('원문 보기 · $url',
-                      style: AppText.caption.copyWith(color: AppColors.muted, decoration: TextDecoration.underline),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(),
+          const SizedBox(height: 12),
+          Text(
+            [
+              '출처 ${p.sourceName}',
+              if (p.originalId != null) '정책번호 ${p.originalId}',
+              if (modified != null)
+                '최종 수정 ${modified.length >= 10 ? modified.substring(0, 10) : modified}',
+              if (p.viewCount != null) '조회 ${_comma(p.viewCount!)}',
+            ].join(' · '),
+            style: AppText.caption,
           ),
-      ]),
+          for (final url in links)
+            InkWell(
+              onTap: () => _openLink(
+                context,
+                url,
+                fallbackMessage: '원문 링크를 복사했어요. 브라우저에 붙여 넣어 열어 주세요',
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.link, size: 15, color: AppColors.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '원문 보기 · $url',
+                        style: AppText.caption.copyWith(
+                          color: AppColors.muted,
+                          decoration: TextDecoration.underline,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
 // ───────────────────────── 도우미
 
-Future<void> _copyLink(BuildContext context, String url, String message) async {
-  await Clipboard.setData(ClipboardData(text: url));
-  if (context.mounted) showToast(context, message);
+Future<void> _openLink(
+  BuildContext context,
+  String rawUrl, {
+  required String fallbackMessage,
+}) async {
+  var trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return;
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    trimmed = 'https://$trimmed';
+  }
+
+  final uri = Uri.tryParse(trimmed);
+  if (uri != null) {
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (launched) return;
+    } catch (_) {
+      // 아래 폴백(복사)으로 진행
+    }
+  }
+
+  await Clipboard.setData(ClipboardData(text: rawUrl.trim()));
+  if (context.mounted) showToast(context, fallbackMessage);
 }
 
 /// 모집 상태 배지
@@ -506,23 +724,27 @@ Future<void> _copyLink(BuildContext context, String url, String message) async {
 String _dot(String? ymd) => ymd == null ? '' : ymd.replaceAll('-', '.');
 
 /// '2026-11-08' → '11.08'
-String _md(String ymd) => ymd.length == 10 ? ymd.substring(5).replaceAll('-', '.') : ymd;
+String _md(String ymd) =>
+    ymd.length == 10 ? ymd.substring(5).replaceAll('-', '.') : ymd;
 
 String _applyShort(ProgramDetail p) => switch (p.applyPeriodType) {
-      '상시' => '상시 모집',
-      '마감' => '마감',
-      _ when p.applyEnd != null => '~ ${_md(p.applyEnd!)}',
-      _ => '-',
-    };
+  '상시' => '상시 모집',
+  '마감' => '마감',
+  _ when p.applyEnd != null => '~ ${_md(p.applyEnd!)}',
+  _ => '-',
+};
 
 String _applyPeriodLabel(ProgramDetail p) => switch (p.applyPeriodType) {
-      '상시' => '상시 모집',
-      '마감' => '마감',
-      // 여러 번 모집하면 모두 표시
-      _ when p.applyPeriods.length > 1 => [for (final x in p.applyPeriods) '${_dot(x.start)} ~ ${_dot(x.end)}'].join('\n'),
-      _ when p.applyStart != null || p.applyEnd != null => '${_dot(p.applyStart)} ~ ${_dot(p.applyEnd)}'.trim(),
-      _ => '정보 없음',
-    };
+  '상시' => '상시 모집',
+  '마감' => '마감',
+  // 여러 번 모집하면 모두 표시
+  _ when p.applyPeriods.length > 1 => [
+    for (final x in p.applyPeriods) '${_dot(x.start)} ~ ${_dot(x.end)}',
+  ].join('\n'),
+  _ when p.applyStart != null || p.applyEnd != null =>
+    '${_dot(p.applyStart)} ~ ${_dot(p.applyEnd)}'.trim(),
+  _ => '정보 없음',
+};
 
 String _bizPeriodLabel(ProgramDetail p) {
   if (p.bizStart != null || p.bizEnd != null) {
@@ -545,19 +767,24 @@ String? _incomeLabel(ProgramDetail p) {
   return range.isEmpty ? (p.incomeConditionText ?? '연소득 조건 있음') : '연소득 $range';
 }
 
-String _comma(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+String _comma(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
-String _minutes(int m) => m < 60 ? '$m분' : (m % 60 == 0 ? '${m ~/ 60}시간' : '${m ~/ 60}시간 ${m % 60}분');
+String _minutes(int m) =>
+    m < 60 ? '$m분' : (m % 60 == 0 ? '${m ~/ 60}시간' : '${m ~/ 60}시간 ${m % 60}분');
 
 /// 하단 신청 버튼 (마감 · 신청 링크 · 원문 링크 · 안내 중 하나)
-/// TODO(url_launcher): 링크 열기. 패키지 추가 전까지는 복사
 Widget _applyButton(BuildContext context, ProgramDetail p, bool closed) {
   if (closed) return const AppButton(label: '모집이 마감됐어요', onPressed: null);
   if (p.applyUrl != null) {
     return AppButton(
       label: '신청하러 가기',
       icon: Icons.open_in_new,
-      onPressed: () => _copyLink(context, p.applyUrl!, '신청 링크를 복사했어요. 브라우저에 붙여 넣어 열어 주세요'),
+      onPressed: () => _openLink(
+        context,
+        p.applyUrl!,
+        fallbackMessage: '신청 링크를 복사했어요. 브라우저에 붙여 넣어 열어 주세요',
+      ),
     );
   }
   if (p.linkUrl != null) {
@@ -565,7 +792,11 @@ Widget _applyButton(BuildContext context, ProgramDetail p, bool closed) {
       label: '공고 원문 보기',
       icon: Icons.open_in_new,
       variant: ButtonVariant.outline,
-      onPressed: () => _copyLink(context, p.linkUrl!, '원문 링크를 복사했어요. 신청 방법은 원문에서 확인해 주세요'),
+      onPressed: () => _openLink(
+        context,
+        p.linkUrl!,
+        fallbackMessage: '원문 링크를 복사했어요. 신청 방법은 원문에서 확인해 주세요',
+      ),
     );
   }
   return const AppButton(label: '아래 신청 방법을 확인해 주세요', onPressed: null);

@@ -59,7 +59,9 @@ class AppState extends ChangeNotifier {
     final b = backend;
     final uid = _uid;
     if (b == null || uid == null) return;
-    unawaited(write(b, uid).catchError((Object e) => debugPrint('[서버 저장 실패] $e')));
+    unawaited(
+      write(b, uid).catchError((Object e) => debugPrint('[서버 저장 실패] $e')),
+    );
   }
 
   void _pushUser() {
@@ -89,7 +91,8 @@ class AppState extends ChangeNotifier {
   bool get emailVerified => _emailVerified;
 
   /// 서버 계정인데 아직 메일 인증을 안 했는지 (내 정보 화면 안내)
-  bool get needsEmailVerification => signedInToServer && !_emailVerified && !isInstitution;
+  bool get needsEmailVerification =>
+      signedInToServer && !_emailVerified && !isInstitution;
   DateTime? _verificationSentAt;
 
   /// 인증 메일 (다시) 보내기. 1분 안에 또 누르면 보내지 않아요. 성공하면 null
@@ -97,7 +100,8 @@ class AppState extends ChangeNotifier {
     final b = backend;
     if (b == null || _uid == null) return '서버에 로그인한 계정만 인증할 수 있어요.';
     final last = _verificationSentAt;
-    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 1)) {
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(minutes: 1)) {
       return '방금 보냈어요. 1분 뒤에 다시 보낼 수 있어요.';
     }
     try {
@@ -127,12 +131,20 @@ class AppState extends ChangeNotifier {
 
   /// 이메일 로그인. 성공하면 null, 실패하면 화면에 띄울 문장.
   /// [autoLogin] 을 주면 이 기기에 저장해서 다음 실행 때 로그인을 이어 갈지 정합니다.
-  Future<String?> signIn(String email, String password, {bool? autoLogin}) async {
+  Future<String?> signIn(
+    String email,
+    String password, {
+    bool? autoLogin,
+  }) async {
     final b = backend;
     if (b == null) return '서버가 연결되어 있지 않아요. (firebase_options.dart 확인)';
     if (autoLogin != null) {
       _autoLogin = autoLogin;
-      unawaited(prefs.setBool(autoLoginKey, autoLogin).catchError((Object e) => debugPrint('[설정 저장 실패] $e')));
+      unawaited(
+        prefs
+            .setBool(autoLoginKey, autoLogin)
+            .catchError((Object e) => debugPrint('[설정 저장 실패] $e')),
+      );
     }
     try {
       final uid = await b.signIn(email.trim(), password);
@@ -296,7 +308,11 @@ class AppState extends ChangeNotifier {
   /// 내 관심기업·희망 직무에 맞는 공고 기준. 없으면 null → 준비도는 러프 기준
   PostingCriteria? get targetCriteria {
     final d = effectiveDiagnosis;
-    return matchCriteria(_criteria, company: d.targetCompanyName, job: d.targetJobName);
+    return matchCriteria(
+      _criteria,
+      company: d.targetCompanyName,
+      job: d.targetJobName,
+    );
   }
 
   String? _crawlStatus;
@@ -352,22 +368,36 @@ class AppState extends ChangeNotifier {
       final today = DateTime(now.year, now.month, now.day);
       serverPolicies
         ..clear()
-        ..addEntries([...lists.step3, ...lists.deadline, ...lists.fresh].map((p) => MapEntry(p.id, p)));
+        ..addEntries(
+          [
+            ...lists.step3,
+            ...lists.deadline,
+            ...lists.fresh,
+          ].map((p) => MapEntry(p.id, p)),
+        );
       if (lists.step3.isNotEmpty) {
         // STEP 3 카드(mockOpportunities 의 STEP 3 부분)를 서버 정책으로. 홈 추천·스크랩·전체 탭이 같은 목록을 봐요
         mockOpportunities
           ..removeWhere((o) => o.step == 3)
-          ..addAll([for (final p in lists.step3) if (!p.isClosedOn(today)) opportunityOfPolicy(p)]);
+          ..addAll([
+            for (final p in lists.step3)
+              if (!p.isClosedOn(today)) opportunityOfPolicy(p),
+          ]);
       }
       // 정책 알림(마감 임박·새 소식)을 서버 것으로. 이미 읽은 알림은 읽음 상태를 유지해요
-      final read = {for (final n in _notices) if (n.read) n.id};
+      final read = {
+        for (final n in _notices)
+          if (n.read) n.id,
+      };
       final fromServer = [
         for (final p in lists.deadline) ?policyNotice(p, deadline: true),
         for (final p in lists.fresh) ?policyNotice(p, deadline: false),
       ];
       _notices
         ..removeWhere((n) => n.programId != null && n.step == null)
-        ..insertAll(0, [for (final n in fromServer) read.contains(n.id) ? n.markRead() : n]);
+        ..insertAll(0, [
+          for (final n in fromServer) read.contains(n.id) ? n.markRead() : n,
+        ]);
       _policyCount = lists.step3.length;
     } catch (e) {
       debugPrint('[온통청년 정책 불러오기 실패] $e');
@@ -397,7 +427,9 @@ class AppState extends ChangeNotifier {
     }
     String? status;
     try {
-      status = await b.crawlRequestStatus(criteriaKey(company, effectiveDiagnosis.targetJobName ?? ''));
+      status = await b.crawlRequestStatus(
+        criteriaKey(company, effectiveDiagnosis.targetJobName ?? ''),
+      );
     } catch (_) {
       status = null;
     }
@@ -415,7 +447,12 @@ class AppState extends ChangeNotifier {
     if (b == null || uid == null) return '서버에 로그인해야 요청할 수 있어요.';
     _crawlGen++;
     try {
-      await b.requestCrawl(uid, company: company, job: d.targetJobName ?? '', field: d.interestGroup);
+      await b.requestCrawl(
+        uid,
+        company: company,
+        job: d.targetJobName ?? '',
+        field: d.interestGroup,
+      );
       _crawlStatus = 'pending';
       notifyListeners();
       return null;
@@ -477,7 +514,10 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(mockMissions);
     _missionDoneLog.clear();
-    for (final ids in [..._completedHomeActivityIds.values, ..._stoppedActivityIds.values]) {
+    for (final ids in [
+      ..._completedHomeActivityIds.values,
+      ..._stoppedActivityIds.values,
+    ]) {
       ids.clear();
     }
     _homeAddedOpportunityIds.clear();
@@ -488,15 +528,20 @@ class AppState extends ChangeNotifier {
   }
 
   HomeProgress _homeSnapshot() => HomeProgress(
-        completed: {for (final e in _completedHomeActivityIds.entries) e.key: {...e.value}},
-        stopped: {for (final e in _stoppedActivityIds.entries) e.key: {...e.value}},
-        added: {..._homeAddedOpportunityIds},
-        missions: {
-          for (final m in _missions)
-            if (m.status != MissionStatus.todo) m.id: MissionProgress(status: m.status, due: m.due),
-        },
-        missionDoneLog: [..._missionDoneLog],
-      );
+    completed: {
+      for (final e in _completedHomeActivityIds.entries) e.key: {...e.value},
+    },
+    stopped: {
+      for (final e in _stoppedActivityIds.entries) e.key: {...e.value},
+    },
+    added: {..._homeAddedOpportunityIds},
+    missions: {
+      for (final m in _missions)
+        if (m.status != MissionStatus.todo)
+          m.id: MissionProgress(status: m.status, due: m.due),
+    },
+    missionDoneLog: [..._missionDoneLog],
+  );
 
   void _applyHome(HomeProgress h) {
     for (final step in const [2, 3, 4]) {
@@ -511,7 +556,11 @@ class AppState extends ChangeNotifier {
       ..addAll([
         for (final m in mockMissions)
           switch (h.missions[m.id]) {
-            final p? => m.copyWith(status: p.status, due: p.due, clearDue: p.due == null),
+            final p? => m.copyWith(
+              status: p.status,
+              due: p.due,
+              clearDue: p.due == null,
+            ),
             null => m.copyWith(status: MissionStatus.todo, clearDue: true),
           },
       ]);
@@ -537,16 +586,12 @@ class AppState extends ChangeNotifier {
 
     if (completedCount < requiredCount) return false;
 
-    _user = _user.copyWith(
-      currentStep: currentStep + 1,
-    );
+    _user = _user.copyWith(currentStep: currentStep + 1);
     _pushUser();
 
     notifyListeners();
     return true;
   }
-
-
 
   /// 개발용 미리보기 로그인 (샘플 사용자, 서버에 저장하지 않음). 실제 로그인은 [signIn]
   // ── 서버 없이 실행할 때(메모리 모드)의 이메일 계정
@@ -571,7 +616,9 @@ class AppState extends ChangeNotifier {
     _saveProfile();
     _saveLocalAccount();
     _resetSession(); // 진단·AI 결과는 계정마다 따로
-    _user = fill(blankUser('local-${++_localSeq}', email: email.trim(), role: role));
+    _user = fill(
+      blankUser('local-${++_localSeq}', email: email.trim(), role: role),
+    );
     _localAccounts[key] = (password: password, user: _user);
     _localEmail = key;
     _loadProfile();
@@ -626,7 +673,9 @@ class AppState extends ChangeNotifier {
     _localEmail = null;
     final b = backend;
     if (_uid != null && b != null) {
-      unawaited(b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e')));
+      unawaited(
+        b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e')),
+      );
       _uid = null;
       _restoreMocks();
     }
@@ -644,6 +693,7 @@ class AppState extends ChangeNotifier {
     _failedReportSignature = null;
     notifyListeners();
   }
+
   // ───────────────────────── 미션 (STEP 1, 미션 수정)
   final List<Mission> _missions = [...mockMissions];
   List<Mission> get missions => List.unmodifiable(_missions);
@@ -654,25 +704,36 @@ class AppState extends ChangeNotifier {
     final before = _missions[i];
     _missions[i] = change(before);
     // 리듬 회복 판단용: 미션을 완료한 시각을 남깁니다.
-    if (before.status != MissionStatus.done && _missions[i].status == MissionStatus.done) {
+    if (before.status != MissionStatus.done &&
+        _missions[i].status == MissionStatus.done) {
       _missionDoneLog.add((id: id, at: DateTime.now()));
-    } else if (before.status == MissionStatus.done && _missions[i].status != MissionStatus.done) {
+    } else if (before.status == MissionStatus.done &&
+        _missions[i].status != MissionStatus.done) {
       final j = _missionDoneLog.lastIndexWhere((e) => e.id == id);
       if (j >= 0) _missionDoneLog.removeAt(j);
     }
     _pushHome();
     notifyListeners();
   }
-  
 
-  void startMission(String id) =>
-      updateMission(id, (m) => m.status == MissionStatus.todo ? m.copyWith(status: MissionStatus.doing) : m);
+  void startMission(String id) => updateMission(
+    id,
+    (m) => m.status == MissionStatus.todo
+        ? m.copyWith(status: MissionStatus.doing)
+        : m,
+  );
 
   /// 진행 중 미션 [fromId] 를 그만두고 [toId] 미션을 같은 마감일로 시작
   void swapMission(String fromId, String toId) {
     final from = _missions.firstWhere((m) => m.id == fromId);
-    updateMission(fromId, (m) => m.copyWith(status: MissionStatus.todo, clearDue: true));
-    updateMission(toId, (m) => m.copyWith(status: MissionStatus.doing, due: from.due));
+    updateMission(
+      fromId,
+      (m) => m.copyWith(status: MissionStatus.todo, clearDue: true),
+    );
+    updateMission(
+      toId,
+      (m) => m.copyWith(status: MissionStatus.doing, due: from.due),
+    );
   }
 
   // ───────────────────────── 활동 그만두기
@@ -685,34 +746,22 @@ class AppState extends ChangeNotifier {
     4: <String>{},
   };
 
-  bool isActivityStopped({
-    required int step,
-    required String activityId,
-  }) {
+  bool isActivityStopped({required int step, required String activityId}) {
     return _stoppedActivityIds[step]?.contains(activityId) ?? false;
   }
 
-    void stopActivity({
-    required int step,
-    required String activityId,
-  }) {
+  void stopActivity({required int step, required String activityId}) {
     if (activityId.isEmpty) return;
 
     if (step == 1) {
-      updateMission(
-        activityId,
-        (mission) {
-          // 완료한 미션은 그만두기 처리하지 않습니다.
-          if (mission.status == MissionStatus.done) {
-            return mission;
-          }
+      updateMission(activityId, (mission) {
+        // 완료한 미션은 그만두기 처리하지 않습니다.
+        if (mission.status == MissionStatus.done) {
+          return mission;
+        }
 
-          return mission.copyWith(
-            status: MissionStatus.todo,
-            clearDue: true,
-          );
-        },
-      );
+        return mission.copyWith(status: MissionStatus.todo, clearDue: true);
+      });
       return;
     }
 
@@ -721,10 +770,7 @@ class AppState extends ChangeNotifier {
     if (stoppedIds == null) return;
 
     // STEP 2~4도 완료한 활동은 그만두기 처리하지 않습니다.
-    if (isHomeActivityDone(
-      step: step,
-      activityId: activityId,
-    )) {
+    if (isHomeActivityDone(step: step, activityId: activityId)) {
       return;
     }
 
@@ -734,16 +780,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-
   /// 향후 프로젝트 재참여 또는 STEP 3·4의 + 버튼에서 사용합니다.
   /// 이 메서드는 중단 상태만 해제합니다.
   /// 신청 승인이나 홈 활동 추가 처리는 해당 기능에서 별도로 수행합니다.
-  void clearActivityStopped({
-    required int step,
-    required String activityId,
-  }) {
-    final changed =
-        _stoppedActivityIds[step]?.remove(activityId) ?? false;
+  void clearActivityStopped({required int step, required String activityId}) {
+    final changed = _stoppedActivityIds[step]?.remove(activityId) ?? false;
 
     if (changed) {
       _pushHome();
@@ -782,8 +823,11 @@ class AppState extends ChangeNotifier {
   final List<SavedEssay> _essays = [];
 
   /// 최근에 저장(또는 고친) 순
-  List<SavedEssay> get essays =>
-      [..._essays]..sort((a, b) => (b.updatedAt ?? b.createdAt).compareTo(a.updatedAt ?? a.createdAt));
+  List<SavedEssay> get essays => [..._essays]
+    ..sort(
+      (a, b) =>
+          (b.updatedAt ?? b.createdAt).compareTo(a.updatedAt ?? a.createdAt),
+    );
 
   SavedEssay? essayById(String id) {
     for (final e in _essays) {
@@ -816,12 +860,16 @@ class AppState extends ChangeNotifier {
   final List<Scrap> _scraps = [...mockScraps];
 
   /// 스크랩 탭에 보이는 항목 (북마크한 것만)
-  List<Scrap> get scraps => List.unmodifiable(_scraps.where((s) => s.bookmarked));
+  List<Scrap> get scraps =>
+      List.unmodifiable(_scraps.where((s) => s.bookmarked));
 
   /// 지원한 공고만 (취업 지원현황 화면). 최근 지원 순
   List<Scrap> get appliedScraps {
     final v = _scraps.where((s) => s.applied).toList();
-    v.sort((a, b) => (b.appliedAt ?? b.scrappedAt).compareTo(a.appliedAt ?? a.scrappedAt));
+    v.sort(
+      (a, b) =>
+          (b.appliedAt ?? b.scrappedAt).compareTo(a.appliedAt ?? a.scrappedAt),
+    );
     return v;
   }
 
@@ -836,16 +884,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  bool isScrapped(String opportunityId) => _scraps.any((s) => s.opportunityId == opportunityId && s.bookmarked);
+  bool isScrapped(String opportunityId) =>
+      _scraps.any((s) => s.opportunityId == opportunityId && s.bookmarked);
 
   /// 지원한 공고인지 (스크랩을 지웠어도 지원현황에 있으면 true)
-  bool isApplied(String opportunityId) => _scraps.any((s) => s.opportunityId == opportunityId && s.applied);
+  bool isApplied(String opportunityId) =>
+      _scraps.any((s) => s.opportunityId == opportunityId && s.applied);
 
   /// 북마크 켜기/끄기. 지원한 공고는 스크랩만 지우고 지원현황에는 남깁니다.
   void toggleScrap(String opportunityId) {
     final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
     if (i < 0) {
-      _scraps.insert(0, Scrap(opportunityId: opportunityId, scrappedAt: DateTime.now()));
+      _scraps.insert(
+        0,
+        Scrap(opportunityId: opportunityId, scrappedAt: DateTime.now()),
+      );
     } else if (!_scraps[i].bookmarked) {
       _scraps[i] = _scraps[i].copyWith(bookmarked: true);
     } else if (_scraps[i].applied) {
@@ -867,7 +920,11 @@ class AppState extends ChangeNotifier {
       _scraps.removeAt(i);
     } else {
       _scraps[i] = applied
-          ? s.copyWith(applied: true, appliedAt: s.appliedAt ?? DateTime.now(), stage: s.stage ?? ApplyStage.applied)
+          ? s.copyWith(
+              applied: true,
+              appliedAt: s.appliedAt ?? DateTime.now(),
+              stage: s.stage ?? ApplyStage.applied,
+            )
           : s.copyWith(applied: false, clearApply: true);
     }
     _pushScrap(opportunityId);
@@ -878,7 +935,11 @@ class AppState extends ChangeNotifier {
   void setApplyStage(String opportunityId, ApplyStage stage) {
     final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
     if (i < 0) return;
-    _scraps[i] = _scraps[i].copyWith(applied: true, appliedAt: _scraps[i].appliedAt ?? DateTime.now(), stage: stage);
+    _scraps[i] = _scraps[i].copyWith(
+      applied: true,
+      appliedAt: _scraps[i].appliedAt ?? DateTime.now(),
+      stage: stage,
+    );
     _pushScrap(opportunityId);
     notifyListeners();
   }
@@ -929,9 +990,15 @@ class AppState extends ChangeNotifier {
   }
 
   List<DoneMission> _myDoneMissions() => [
-        for (final m in _missions.where((m) => m.status == MissionStatus.done))
-          DoneMission(step: 1, title: m.title, category: m.category, minutes: m.minutes, doneAt: m.due ?? DateTime.now()),
-      ];
+    for (final m in _missions.where((m) => m.status == MissionStatus.done))
+      DoneMission(
+        step: 1,
+        title: m.title,
+        category: m.category,
+        minutes: m.minutes,
+        doneAt: m.due ?? DateTime.now(),
+      ),
+  ];
 
   // ── 공개 프로필 (PublicProfiles/{uid}) — 다른 사람의 팀원 프로필 화면에 보이는 내 정보
   final Map<String, PublicProfile> _publicProfiles = {};
@@ -955,7 +1022,11 @@ class AppState extends ChangeNotifier {
   void _pushPublicProfile() {
     if (_uid == null || isInstitution) return;
     final p = _myPublicProfile();
-    final sig = jsonEncode(publicProfileToJson(p)..remove('doneMissions')..['m'] = [for (final m in p.doneMissions) m.title]);
+    final sig = jsonEncode(
+      publicProfileToJson(p)
+        ..remove('doneMissions')
+        ..['m'] = [for (final m in p.doneMissions) m.title],
+    );
     if (sig == _publicSignature) return;
     _publicSignature = sig;
     _push((b, _) => b.savePublicProfile(p));
@@ -965,11 +1036,18 @@ class AppState extends ChangeNotifier {
   Future<void> _loadPublicProfiles() async {
     final b = backend;
     if (b == null || _uid == null) return;
-    final ids = <String>{
-      for (final p in _teamPosts) ...[p.leaderId, ...p.memberIds],
-      for (final list in _applicants.values)
-        for (final a in list) a.applicantId,
-    }..removeWhere((id) => id.isEmpty || id == _user.id || findMember(id) != null || _publicProfiles.containsKey(id));
+    final ids =
+        <String>{
+          for (final p in _teamPosts) ...[p.leaderId, ...p.memberIds],
+          for (final list in _applicants.values)
+            for (final a in list) a.applicantId,
+        }..removeWhere(
+          (id) =>
+              id.isEmpty ||
+              id == _user.id ||
+              findMember(id) != null ||
+              _publicProfiles.containsKey(id),
+        );
     if (ids.isEmpty) return;
     try {
       for (final p in await b.loadPublicProfiles(ids.toList())) {
@@ -990,6 +1068,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 모집 글 수정
+  void updateTeamPost(TeamPost updated) {
+    final i = _teamPosts.indexWhere((p) => p.id == updated.id);
+    if (i < 0) return;
+    _teamPosts[i] = updated;
+    _push((b, _) => b.addTeamPost(updated));
+    notifyListeners();
+  }
+
+  /// 모집 마감 / 재오픈 상태 변경
+  void setTeamPostClosed(String postId, bool closed) {
+    final i = _teamPosts.indexWhere((p) => p.id == postId);
+    if (i < 0) return;
+    final next = _teamPosts[i].copyWith(isClosed: closed);
+    _teamPosts[i] = next;
+    _push((b, _) => b.addTeamPost(next));
+    notifyListeners();
+  }
+
   final List<TeamApplication> _applications = [];
   List<TeamApplication> get applications => List.unmodifiable(_applications);
 
@@ -1004,7 +1101,8 @@ class AppState extends ChangeNotifier {
   /// 팀장이 볼 수 있게 글 아래(TeamPosts/{postId}/Applications/{uid})에 함께 저장합니다.
   /// 이미 수락·거절된 신청을 고치면 상태는 그대로 두고 내 목록만 고쳐요. (팀장 결정은 바꿀 수 없음)
   void applyTeam(TeamApplication a) {
-    final prevStatus = applicationFor(a.postId)?.status ?? ApplicationStatus.pending;
+    final prevStatus =
+        applicationFor(a.postId)?.status ?? ApplicationStatus.pending;
     final decided = prevStatus != ApplicationStatus.pending;
     final next = decided ? a.withStatus(prevStatus) : a;
     _applications.removeWhere((x) => x.postId == a.postId);
@@ -1016,7 +1114,10 @@ class AppState extends ChangeNotifier {
         applicantId: _user.id,
         applicantName: _user.name,
         application: next,
-        sharedRecords: [for (final r in _records) if (shared.contains(r.id)) r],
+        sharedRecords: [
+          for (final r in _records)
+            if (shared.contains(r.id)) r,
+        ],
       );
       _push((b, _) => b.sendApplication(applicant));
     }
@@ -1035,18 +1136,26 @@ class AppState extends ChangeNotifier {
   final Set<String> _applicantsLoading = {};
 
   /// 내 글에 들어온 신청 (불러오기 전이면 빈 목록)
-  List<TeamApplicant> applicantsOf(String postId) => List.unmodifiable(_applicants[postId] ?? const []);
+  List<TeamApplicant> applicantsOf(String postId) =>
+      List.unmodifiable(_applicants[postId] ?? const []);
   bool applicantsLoading(String postId) => _applicantsLoading.contains(postId);
 
   /// 아직 수락·거절하지 않은 신청 수 (STEP 2 '내가 쓴 글' 카드 배지)
-  int pendingApplicantCount(String postId) =>
-      (_applicants[postId] ?? const []).where((a) => a.status == ApplicationStatus.pending).length;
+  int pendingApplicantCount(String postId) => (_applicants[postId] ?? const [])
+      .where((a) => a.status == ApplicationStatus.pending)
+      .length;
 
   /// 내 글의 신청을 서버에서 다시 받기. 서버에 로그인하지 않았으면 아무것도 안 해요.
   Future<void> loadApplicants(String postId) async {
     final b = backend;
     final post = teamPostById(postId);
-    if (b == null || _uid == null || post == null || !isMyPost(post) || _applicantsLoading.contains(postId)) return;
+    if (b == null ||
+        _uid == null ||
+        post == null ||
+        !isMyPost(post) ||
+        _applicantsLoading.contains(postId)) {
+      return;
+    }
     _applicantsLoading.add(postId);
     notifyListeners();
     try {
@@ -1062,13 +1171,19 @@ class AppState extends ChangeNotifier {
 
   /// 팀장이 수락(accept: true)·거절. 수락하면 팀원 목록과 인원에 바로 반영돼요.
   /// 모집 인원이 다 찼으면 수락하지 않고 메시지를 돌려줍니다.
-  String? decideApplicant(String postId, String applicantId, {required bool accept}) {
+  String? decideApplicant(
+    String postId,
+    String applicantId, {
+    required bool accept,
+  }) {
     final list = _applicants[postId];
     final i = list?.indexWhere((a) => a.applicantId == applicantId) ?? -1;
     final post = teamPostById(postId);
     if (list == null || i < 0 || post == null) return '신청을 찾을 수 없어요.';
     final previous = list[i].status;
-    final status = accept ? ApplicationStatus.accepted : ApplicationStatus.rejected;
+    final status = accept
+        ? ApplicationStatus.accepted
+        : ApplicationStatus.rejected;
     if (previous == status) return null;
     if (accept && post.isFull) return '모집 인원이 다 찼어요.';
     list[i] = list[i].withStatus(status, at: DateTime.now());
@@ -1086,12 +1201,16 @@ class AppState extends ChangeNotifier {
     final pi = _teamPosts.indexWhere((p) => p.id == postId);
     if (pi >= 0) _teamPosts[pi] = _withMembers(post, members, current);
 
-    _push((b, _) => b.decideApplicant(postId, applicantId, status, previous: previous));
+    _push(
+      (b, _) =>
+          b.decideApplicant(postId, applicantId, status, previous: previous),
+    );
     notifyListeners();
     return null;
   }
 
-  TeamPost _withMembers(TeamPost p, List<String> memberIds, int current) => TeamPost(
+  TeamPost _withMembers(TeamPost p, List<String> memberIds, int current) =>
+      TeamPost(
         id: p.id,
         category: p.category,
         title: p.title,
@@ -1116,7 +1235,9 @@ class AppState extends ChangeNotifier {
     final uid = _uid;
     if (b == null || uid == null) return;
     try {
-      final statuses = await b.loadApplicationStatuses(uid, [for (final a in _applications) a.postId]);
+      final statuses = await b.loadApplicationStatuses(uid, [
+        for (final a in _applications) a.postId,
+      ]);
       for (final (i, a) in _applications.indexed.toList()) {
         final s = statuses[a.postId];
         if (s != null && s != a.status) _applications[i] = a.withStatus(s);
@@ -1153,7 +1274,9 @@ class AppState extends ChangeNotifier {
   /// [id] 가 없으면 모두 읽음
   void markRead([String? id]) {
     for (var i = 0; i < _notices.length; i++) {
-      if (id == null || _notices[i].id == id) _notices[i] = _notices[i].markRead();
+      if (id == null || _notices[i].id == id) {
+        _notices[i] = _notices[i].markRead();
+      }
     }
     notifyListeners();
   }
@@ -1168,26 +1291,17 @@ class AppState extends ChangeNotifier {
     4: <String>{},
   };
 
-  bool isHomeActivityDone({
-    required int step,
-    required String activityId,
-  }) {
+  bool isHomeActivityDone({required int step, required String activityId}) {
     return _completedHomeActivityIds[step]?.contains(activityId) ?? false;
   }
 
-    void toggleHomeActivityDone({
-    required int step,
-    required String activityId,
-  }) {
+  void toggleHomeActivityDone({required int step, required String activityId}) {
     final completedIds = _completedHomeActivityIds[step];
 
     if (completedIds == null || activityId.isEmpty) return;
 
     // 그만둔 활동은 완료 처리할 수 없습니다.
-    if (isActivityStopped(
-      step: step,
-      activityId: activityId,
-    )) {
+    if (isActivityStopped(step: step, activityId: activityId)) {
       return;
     }
 
@@ -1242,8 +1356,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// 진단을 안 했으면 기본값([DiagnosisProfile.fallback])을 씁니다. 준비도·추천은 이 값을 봅니다.
-  DiagnosisProfile get effectiveDiagnosis =>
-      _diagnosis.isEmpty ? DiagnosisProfile.fallback(interests: _user.interests) : _diagnosis;
+  DiagnosisProfile get effectiveDiagnosis => _diagnosis.isEmpty
+      ? DiagnosisProfile.fallback(interests: _user.interests)
+      : _diagnosis;
 
   bool get hasDiagnosis => !_diagnosis.isEmpty;
 
@@ -1257,24 +1372,26 @@ class AppState extends ChangeNotifier {
 
   /// 참여가 확정된 팀 프로젝트 (그만둔 것 제외)
   List<TeamPost> get acceptedTeams => [
-        for (final p in _teamPosts)
-          if (applicationFor(p.id)?.status == ApplicationStatus.accepted &&
-              !isActivityStopped(step: 2, activityId: p.id))
-            p,
-      ];
+    for (final p in _teamPosts)
+      if (applicationFor(p.id)?.status == ApplicationStatus.accepted &&
+          !isActivityStopped(step: 2, activityId: p.id))
+        p,
+  ];
 
-  Set<String> get doneTeamIds => {..._completedHomeActivityIds[2] ?? const <String>{}};
+  Set<String> get doneTeamIds => {
+    ..._completedHomeActivityIds[2] ?? const <String>{},
+  };
 
   ReadinessInput get _readinessInput => ReadinessInput(
-        user: _user,
-        diagnosis: effectiveDiagnosis,
-        records: _records,
-        acceptedTeams: acceptedTeams,
-        doneTeamIds: doneTeamIds,
-        likes: _likes,
-        needsDirection: needsDirection,
-        posting: targetCriteria, // 관심기업 공고를 가져왔으면 공고 기준, 아니면 러프 기준
-      );
+    user: _user,
+    diagnosis: effectiveDiagnosis,
+    records: _records,
+    acceptedTeams: acceptedTeams,
+    doneTeamIds: doneTeamIds,
+    likes: _likes,
+    needsDirection: needsDirection,
+    posting: targetCriteria, // 관심기업 공고를 가져왔으면 공고 기준, 아니면 러프 기준
+  );
 
   /// AI 판단기. 키 없이 실행하면 null → 규칙 계산만 씁니다. (테스트에서 가짜로 바꿔 끼울 수 있어요)
   ReadinessJudge? readinessJudge = hasLlmKey ? BazeReadinessJudge() : null;
@@ -1302,14 +1419,18 @@ class AppState extends ChangeNotifier {
     final input = _readinessInput;
     final sig = input.signature;
     if (!force && _aiSignature == sig && _aiReadiness != null) return;
-    if (!force && _readinessError != null && _failedSignature == sig) return; // 같은 재료로 실패했으면 반복 호출하지 않음
+    if (!force && _readinessError != null && _failedSignature == sig) {
+      return; // 같은 재료로 실패했으면 반복 호출하지 않음
+    }
 
     _readinessLoading = true;
     _readinessError = null;
     notifyListeners();
     try {
       // 준비도와 홈 추천 활동을 한 번에 물어봅니다. (2번 부르면 느려서)
-      final candidates = recommendJudge == null ? const <HomeRecommendation>[] : allHomeCandidates(this);
+      final candidates = recommendJudge == null
+          ? const <HomeRecommendation>[]
+          : allHomeCandidates(this);
       final result = await judge.judge(input.withCandidates(candidates));
       _aiReadiness = result;
       _aiSignature = sig;
@@ -1317,7 +1438,9 @@ class AppState extends ChangeNotifier {
         final rec = _recommendInput; // 새 준비도로 다시 만든 재료
         try {
           _aiRecs = BazeRecommendJudge.parse({
-            'picks': [for (final p in result.picks) {'id': p.id, 'reason': p.reason}],
+            'picks': [
+              for (final p in result.picks) {'id': p.id, 'reason': p.reason},
+            ],
           }, rec.candidates);
           _aiRecsSignature = rec.signature;
         } catch (_) {
@@ -1345,7 +1468,9 @@ class AppState extends ChangeNotifier {
   /// 직무·기업을 정했다고 답했으면 이름 칸을 비워 뒀어도 false 입니다.
   bool get needsDirection {
     final d = effectiveDiagnosis;
-    return d.interests.isEmpty || d.companyPreference == '아직 고민 중이에요' || d.hasDesiredJob == false;
+    return d.interests.isEmpty ||
+        d.companyPreference == '아직 고민 중이에요' ||
+        d.hasDesiredJob == false;
   }
 
   void setLikes(List<String> likes) {
@@ -1367,11 +1492,11 @@ class AppState extends ChangeNotifier {
   bool get recommendationsLoading => _recsLoading;
 
   RecommendInput get _recommendInput => RecommendInput(
-        readiness: readiness,
-        diagnosis: effectiveDiagnosis,
-        candidates: allHomeCandidates(this),
-        likes: _likes,
-      );
+    readiness: readiness,
+    diagnosis: effectiveDiagnosis,
+    candidates: allHomeCandidates(this),
+    likes: _likes,
+  );
 
   /// 홈 추천 활동: 재료가 그대로면 AI 가 고른 것, 아니면(또는 AI 없음) 규칙 추천
   List<HomeRecommendation> get homeRecommendations {
@@ -1380,11 +1505,14 @@ class AppState extends ChangeNotifier {
     return buildHomeRecommendations(this);
   }
 
-  bool get recommendationsFromAi => _aiRecs != null && _aiRecsSignature == _recommendInput.signature;
+  bool get recommendationsFromAi =>
+      _aiRecs != null && _aiRecsSignature == _recommendInput.signature;
 
   Future<void> refreshRecommendations() async {
     final judge = recommendJudge;
-    if (judge == null || _recsLoading || isInstitution || _readinessLoading) return;
+    if (judge == null || _recsLoading || isInstitution || _readinessLoading) {
+      return;
+    }
     final input = _recommendInput;
     if (input.candidates.isEmpty) return;
     final sig = input.signature;
@@ -1421,8 +1549,12 @@ class AppState extends ChangeNotifier {
         final recent = _missionDoneLog.where((e) => e.at.isAfter(week)).length;
         return recent >= 3 ? UserStage.social : null;
       case UserStage.social:
-        final meetups = _missions.where((m) => m.category == '모임' && m.status == MissionStatus.done).length;
-        return (acceptedTeams.isNotEmpty || meetups >= 2) ? UserStage.explore : null;
+        final meetups = _missions
+            .where((m) => m.category == '모임' && m.status == MissionStatus.done)
+            .length;
+        return (acceptedTeams.isNotEmpty || meetups >= 2)
+            ? UserStage.explore
+            : null;
       case UserStage.explore:
         return readiness.score >= 60 ? UserStage.ready : null;
       case UserStage.ready:
@@ -1432,7 +1564,10 @@ class AppState extends ChangeNotifier {
 
   /// 단계 올리기: 진단 1번 답을 다음 단계 답으로 바꿉니다.
   void moveToStage(UserStage next) {
-    _diagnosis = effectiveDiagnosis.withAnswer('current_status', stageAnswers[next]!);
+    _diagnosis = effectiveDiagnosis.withAnswer(
+      'current_status',
+      stageAnswers[next]!,
+    );
     _saveProfile();
     notifyListeners();
   }
@@ -1464,13 +1599,19 @@ class AppState extends ChangeNotifier {
   void setTargetJob(String job, {String? field}) {
     var d = effectiveDiagnosis;
     if (d.interests.isEmpty) {
-      d = d.withAnswer('interest', field ?? fieldFromMajor(_user.major) ?? 'IT·데이터');
+      d = d.withAnswer(
+        'interest',
+        field ?? fieldFromMajor(_user.major) ?? 'IT·데이터',
+      );
       _user = _user.copyWith(interests: d.interests);
       _pushUser();
     }
     final visible = visibleQuestions(d.answers).map((q) => q.slotKey).toSet();
     if (visible.contains('target_clarity')) {
-      d = d.withAnswer('target_clarity', d.targetCompanyName != null ? '목표 기업과 직무 모두 있어요' : '직무만 정해뒀어요');
+      d = d.withAnswer(
+        'target_clarity',
+        d.targetCompanyName != null ? '목표 기업과 직무 모두 있어요' : '직무만 정해뒀어요',
+      );
     } else if (visible.contains('desired_job_only')) {
       d = d.withAnswer('desired_job_only', '있어요');
     }
@@ -1482,11 +1623,16 @@ class AppState extends ChangeNotifier {
   // ───────────────────────── 홈 튜토리얼 박스
   /// 진단 답이 바뀌어서 새로 해야 할 일이 생기면(예: 포트폴리오 "있음"으로 바꿈) 닫았던 시작 가이드를 다시 엽니다.
   /// [all] 이면(진단을 처음부터 다시 함) 진단에 따라 나오는 카드를 모두 다시 보여 줍니다.
-  void _reopenTutorialIfNeeded(DiagnosisProfile old, DiagnosisProfile now, {bool all = false}) {
+  void _reopenTutorialIfNeeded(
+    DiagnosisProfile old,
+    DiagnosisProfile now, {
+    bool all = false,
+  }) {
     final again = <String>{
       if (all) ...['portfolio', 'language', 'likes', 'certificate', 'record'],
       if (now.hasPortfolio == true && old.hasPortfolio != true) 'portfolio',
-      if (now.hasLanguageScore == true && old.hasLanguageScore != true) 'language',
+      if (now.hasLanguageScore == true && old.hasLanguageScore != true)
+        'language',
     };
     if (again.isEmpty) return;
     _tutorialSkipped.removeAll(again);
@@ -1546,13 +1692,21 @@ class AppState extends ChangeNotifier {
     final j = p.readinessJson;
     if (j != null) {
       final rule = _readinessInput.ruleResult();
-      _aiReadiness = ReadinessResult.fromJson(j, target: rule.target, stage: rule.stage, eligibility: rule.eligibility);
+      _aiReadiness = ReadinessResult.fromJson(
+        j,
+        target: rule.target,
+        stage: rule.stage,
+        eligibility: rule.eligibility,
+      );
       _aiSignature = p.readinessSignature;
     }
     final rj = p.reportJson;
     if (rj != null) {
       try {
-        _aiReport = AiReport.fromJson(rj, recordIds: {for (final r in _records) r.id});
+        _aiReport = AiReport.fromJson(
+          rj,
+          recordIds: {for (final r in _records) r.id},
+        );
         _aiReportSignature = p.reportSignature;
       } catch (_) {
         // 저장한 리포트가 깨졌으면 다음에 다시 받음
@@ -1581,16 +1735,21 @@ class AppState extends ChangeNotifier {
   }
 
   /// 기록이 그대로면 마지막 AI 리포트, 바뀌었거나 AI 가 없으면 null (화면은 규칙 리포트)
-  AiReport? get aiReport => _aiReportSignature == _reportInput.signature ? _aiReport : null;
+  AiReport? get aiReport =>
+      _aiReportSignature == _reportInput.signature ? _aiReport : null;
 
   /// 경험 리포트 화면이 열릴 때 부릅니다. 재료가 바뀌었을 때만 AI 를 다시 불러요.
   Future<void> refreshReport({bool force = false}) async {
     final judge = reportJudge;
-    if (judge == null || _reportLoading || isInstitution || _records.isEmpty) return;
+    if (judge == null || _reportLoading || isInstitution || _records.isEmpty) {
+      return;
+    }
     final input = _reportInput;
     final sig = input.signature;
     if (!force && _aiReportSignature == sig && _aiReport != null) return;
-    if (!force && _failedReportSignature == sig) return; // 같은 재료로 실패했으면 반복 호출하지 않음
+    if (!force && _failedReportSignature == sig) {
+      return; // 같은 재료로 실패했으면 반복 호출하지 않음
+    }
     _reportLoading = true;
     notifyListeners();
     try {

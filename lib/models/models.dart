@@ -279,6 +279,9 @@ class TeamPost {
   /// 연락용 오픈채팅 링크 (선택)
   final String? contactLink;
 
+  /// 팀장이 직접 모집을 마감했는지 여부
+  final bool isClosed;
+
   const TeamPost({
     required this.id,
     required this.category,
@@ -296,11 +299,53 @@ class TeamPost {
     this.wantedRoles = const [],
     this.deadline,
     this.contactLink,
+    this.isClosed = false,
   });
 
-  bool get isFull => current >= max;
-}
+  bool get isFull => isClosed || current >= max;
 
+  TeamPost copyWith({
+    String? id,
+    String? category,
+    String? title,
+    String? desc,
+    int? current,
+    int? max,
+    int? weeks,
+    int? perWeek,
+    String? mode,
+    String? leaderId,
+    String? postedAgo,
+    List<String>? memberIds,
+    String? description,
+    List<String>? wantedRoles,
+    String? deadline,
+    bool clearDeadline = false,
+    String? contactLink,
+    bool clearContactLink = false,
+    bool? isClosed,
+  }) {
+    return TeamPost(
+      id: id ?? this.id,
+      category: category ?? this.category,
+      title: title ?? this.title,
+      desc: desc ?? this.desc,
+      current: current ?? this.current,
+      max: max ?? this.max,
+      weeks: weeks ?? this.weeks,
+      perWeek: perWeek ?? this.perWeek,
+      mode: mode ?? this.mode,
+      leaderId: leaderId ?? this.leaderId,
+      postedAgo: postedAgo ?? this.postedAgo,
+      memberIds: memberIds ?? this.memberIds,
+      description: description ?? this.description,
+      wantedRoles: wantedRoles ?? this.wantedRoles,
+      deadline: clearDeadline ? null : (deadline ?? this.deadline),
+      contactLink: clearContactLink ? null : (contactLink ?? this.contactLink),
+      isClosed: isClosed ?? this.isClosed,
+    );
+  }
+}
 
 /// 홈의 추천 활동 카드에 표시할 데이터입니다.
 /// 실제 추천 결과가 연결되면 이 모델을 그대로 사용하고 데이터 공급부만 교체합니다.
@@ -885,7 +930,9 @@ class ProgramDetail {
         regionTopOrg: o.region,
         description: '${o.sourceName}에 올라온 채용 공고예요. 자세한 내용과 지원은 원문에서 확인해 주세요.',
         applyPeriodType: o.alwaysOpen ? '상시' : '특정기간',
-        applyEnd: o.alwaysOpen ? null : _ymd(DateTime(today.year, today.month, today.day + o.dday)),
+        applyEnd: o.alwaysOpen
+            ? null
+            : _ymd(DateTime(today.year, today.month, today.day + o.dday)),
         extraEligibility: conditions.isEmpty ? null : conditions.join('\n'),
         refUrls: [o.url!],
       );

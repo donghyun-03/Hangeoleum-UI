@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  url_launcher: ^6.3.0
   # 전역 상태 (ChangeNotifier)
   provider: ^6.1.2
   # STAR 정리 — BAZE(AI) 호출

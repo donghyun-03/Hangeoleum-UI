@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/mission_guides.dart';
 import '../../models/models.dart';
@@ -25,7 +26,11 @@ class MissionDetailScreen extends StatelessWidget {
     if (i < 0) {
       return Scaffold(
         appBar: AppBar(title: const Text('미션 상세')),
-        body: const EmptyState(icon: Icons.search_off, title: '미션을 찾을 수 없어요', desc: '삭제되었거나 바뀐 미션일 수 있어요.'),
+        body: const EmptyState(
+          icon: Icons.search_off,
+          title: '미션을 찾을 수 없어요',
+          desc: '삭제되었거나 바뀐 미션일 수 있어요.',
+        ),
       );
     }
     final m = state.missions[i];
@@ -49,16 +54,29 @@ class MissionDetailScreen extends StatelessWidget {
               _Place(name: guide.placeName!, url: guide.placeUrl),
             ],
             const SectionTitle('이렇게 해 보세요'),
-            for (var i = 0; i < guide.steps.length; i++) _StepRow(no: i + 1, text: guide.steps[i]),
+            for (var i = 0; i < guide.steps.length; i++)
+              _StepRow(no: i + 1, text: guide.steps[i]),
             if (guide.tip != null) ...[
               const SizedBox(height: 12),
               AppCard(
                 color: AppColors.soft,
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.lightbulb_outline, size: 18, color: AppColors.green),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(guide.tip!, style: AppText.small.copyWith(fontSize: 13))),
-                ]),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.lightbulb_outline,
+                      size: 18,
+                      color: AppColors.green,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        guide.tip!,
+                        style: AppText.small.copyWith(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -85,23 +103,32 @@ class _Summary extends StatelessWidget {
     };
     final due = m.due;
     return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          const TagBadge('STEP 1', tone: BadgeTone.dark),
-          TagBadge(statusText, tone: statusTone),
-          Text(m.category, style: AppText.caption.copyWith(fontSize: 11)),
-        ]),
-        const SizedBox(height: 8),
-        Text(m.title, style: AppText.h2),
-        const SizedBox(height: 4),
-        Text(
-          [
-            '${m.minutes}분 정도',
-            if (due != null) '마감 ${due.year}-${_two(due.month)}-${_two(due.day)}',
-          ].join(' · '),
-          style: AppText.small,
-        ),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const TagBadge('STEP 1', tone: BadgeTone.dark),
+              TagBadge(statusText, tone: statusTone),
+              Text(m.category, style: AppText.caption.copyWith(fontSize: 11)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(m.title, style: AppText.h2),
+          const SizedBox(height: 4),
+          Text(
+            [
+              '${m.minutes}분 정도',
+              if (due != null)
+                '마감 ${due.year}-${_two(due.month)}-${_two(due.day)}',
+            ].join(' · '),
+            style: AppText.small,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -115,29 +142,60 @@ class _Place extends StatelessWidget {
   final String name;
   final String? url;
 
+  Future<void> _openUrl(BuildContext context, String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || !uri.hasScheme) {
+      if (context.mounted) {
+        showToast(context, '올바른 링크 형식이 아니에요');
+      }
+      return;
+    }
+
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      showToast(context, '링크를 열지 못했어요');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final targetUrl = url;
     return AppCard(
       padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
-      child: Row(children: [
-        const Icon(Icons.language, size: 18, color: AppColors.muted),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: AppText.bodyBold.copyWith(fontSize: 13.5)),
-            if (url != null) Text(url!, style: AppText.caption),
-          ]),
-        ),
-        if (url != null)
-          IconButton(
-            tooltip: '주소 복사',
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: url!));
-              if (context.mounted) showToast(context, '주소를 복사했어요');
-            },
-            icon: const Icon(Icons.copy, size: 18, color: AppColors.muted),
+      onTap: targetUrl == null ? null : () => _openUrl(context, targetUrl),
+      child: Row(
+        children: [
+          const Icon(Icons.language, size: 18, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: AppText.bodyBold.copyWith(fontSize: 13.5)),
+                if (targetUrl != null)
+                  Text(
+                    targetUrl,
+                    style: AppText.caption.copyWith(
+                      color: AppColors.greenDark,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+              ],
+            ),
           ),
-      ]),
+          if (targetUrl != null)
+            IconButton(
+              tooltip: '주소 복사',
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: targetUrl));
+                if (context.mounted) {
+                  showToast(context, '주소를 복사했어요');
+                }
+              },
+              icon: const Icon(Icons.copy, size: 18, color: AppColors.muted),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -151,17 +209,30 @@ class _StepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: 22,
-          height: 22,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(color: AppColors.greenLight, shape: BoxShape.circle),
-          child: Text('$no', style: AppText.caption.copyWith(fontSize: 11.5, color: AppColors.greenDark, fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(width: 10),
-        Expanded(child: Text(text, style: _bodyText)),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: AppColors.greenLight,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              '$no',
+              style: AppText.caption.copyWith(
+                fontSize: 11.5,
+                color: AppColors.greenDark,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: _bodyText)),
+        ],
+      ),
     );
   }
 }
@@ -172,7 +243,8 @@ class _Actions extends StatelessWidget {
   const _Actions({required this.m});
   final Mission m;
 
-  void _record(BuildContext context) => AppNav.toRecordWrite(context, missionId: m.id, title: m.title, step: 1);
+  void _record(BuildContext context) =>
+      AppNav.toRecordWrite(context, missionId: m.id, title: m.title, step: 1);
 
   @override
   Widget build(BuildContext context) {
@@ -187,27 +259,36 @@ class _Actions extends StatelessWidget {
           },
         );
       case MissionStatus.doing:
-        return Row(children: [
-          AppButton(
-            label: '기록하기',
-            icon: Icons.edit_outlined,
-            expand: false,
-            variant: ButtonVariant.outline,
-            onPressed: () => _record(context),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: AppButton(
-              label: '완료하기',
-              onPressed: () {
-                state.updateMission(m.id, (x) => x.copyWith(status: MissionStatus.done));
-                showToast(context, '미션을 완료했어요. 기록도 남겨 보세요');
-              },
+        return Row(
+          children: [
+            AppButton(
+              label: '기록하기',
+              icon: Icons.edit_outlined,
+              expand: false,
+              variant: ButtonVariant.outline,
+              onPressed: () => _record(context),
             ),
-          ),
-        ]);
+            const SizedBox(width: 8),
+            Expanded(
+              child: AppButton(
+                label: '완료하기',
+                onPressed: () {
+                  state.updateMission(
+                    m.id,
+                    (x) => x.copyWith(status: MissionStatus.done),
+                  );
+                  showToast(context, '미션을 완료했어요. 기록도 남겨 보세요');
+                },
+              ),
+            ),
+          ],
+        );
       case MissionStatus.done:
-        return AppButton(label: '기록하기', icon: Icons.edit_outlined, onPressed: () => _record(context));
+        return AppButton(
+          label: '기록하기',
+          icon: Icons.edit_outlined,
+          onPressed: () => _record(context),
+        );
     }
   }
 }
