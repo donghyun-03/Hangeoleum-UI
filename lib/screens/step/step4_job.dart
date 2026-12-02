@@ -1,11 +1,14 @@
 // STEP 4 · 취업 — 내 경험 요약 + 채용 공고 (북마크로 스크랩)
 // 검색창 + 필터 (STEP 3 과 같은 형태). 필터: 지역 · 고용형태 · 경력 · 직무
 // 오른쪽 위 '지원현황' 버튼은 step_screen.dart 에 있습니다.
+// 공고: 서버(Firestore JobPostings, 사람인 크롤링)에 공고가 있으면 그걸, 없으면 샘플을 보여 줘요. (AppState._loadShared)
+// 추천순이면 내 관심기업 공고를 맨 위에 둡니다.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
+import '../../models/posting_criteria.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -14,14 +17,15 @@ import '../../widgets/filter_panel.dart';
 import '../../widgets/opportunity_card.dart';
 import 'step_sort.dart';
 
-final _jobs = mockOpportunities.where((o) => o.step == 4).toList();
+/// 지금 STEP 4 공고 (크롤링 공고를 불러오면 바뀌므로 매번 다시 봅니다)
+List<Opportunity> _currentJobs() => mockOpportunities.where((o) => o.step == 4).toList();
 
-final _groups = [
-  const FilterGroup('region', '지역', ['서울', '경기', '인천', '온라인']),
-  const FilterGroup('employment', '고용형태', ['정규직', '계약직', '인턴']),
-  const FilterGroup('career', '경력', ['신입', '경력무관']),
-  FilterGroup('field', '직무', _jobs.map((j) => j.field).toSet().toList()),
-];
+List<FilterGroup> _groupsOf(List<Opportunity> jobs) => [
+      FilterGroup('region', '지역', {'서울', '경기', '인천', '온라인', for (final j in jobs) j.region}.toList()),
+      FilterGroup('employment', '고용형태', {'정규직', '계약직', '인턴', for (final j in jobs) ?j.employment}.toList()),
+      FilterGroup('career', '경력', {'신입', '경력무관', for (final j in jobs) ?j.career}.toList()),
+      FilterGroup('field', '직무', {for (final j in jobs) j.field}.toList()),
+    ];
 
 class Step4Job extends StatefulWidget {
   const Step4Job({super.key, required this.sort});
@@ -33,7 +37,7 @@ class Step4Job extends StatefulWidget {
 
 class _Step4JobState extends State<Step4Job> {
   final _search = TextEditingController();
-  final _filter = FilterSelection(_groups);
+  final _filter = FilterSelection(_groupsOf(const []));
   bool _open = false;
 
   @override
@@ -45,10 +49,12 @@ class _Step4JobState extends State<Step4Job> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    final jobs = _currentJobs();
+    final groups = _groupsOf(jobs);
+    final company = state.effectiveDiagnosis.targetCompanyName;
     final q = _search.text.trim();
-    // TODO(API): 서버 검색·필터로 교체
-    final list = sortOpportunities(
-      _jobs
+    final sorted = sortOpportunities(
+      jobs
           .where((j) => q.isEmpty || '${j.title} ${j.org} ${j.field}'.contains(q))
           .where((j) =>
               _filter.matches('region', [j.region]) &&
@@ -58,6 +64,12 @@ class _Step4JobState extends State<Step4Job> {
           .toList(),
       widget.sort,
     );
+    // 추천순: 내 관심기업 공고를 먼저
+    bool mine(Opportunity o) => company != null && sameCompany(o.company ?? o.org, company);
+    final list = widget.sort == StepSort.recommend && company != null
+        ? [...sorted.where(mine), ...sorted.where((o) => !mine(o))]
+        : sorted;
+    final mineCount = list.where(mine).length;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppCard(
@@ -90,16 +102,26 @@ class _Step4JobState extends State<Step4Job> {
       ),
       if (_open)
         FilterPanel(
-          groups: _groups,
+          groups: groups,
           selection: _filter,
           resultCount: list.length,
           onChanged: () => setState(() {}),
           onClose: () => setState(() => _open = false),
         )
       else
-        ActiveFilterChips(groups: _groups, selection: _filter, onChanged: () => setState(() {})),
+        ActiveFilterChips(groups: groups, selection: _filter, onChanged: () => setState(() {})),
       const SizedBox(height: 12),
-      Text('채용 공고 ${list.length}건', style: AppText.bodyBold.copyWith(fontSize: 12.5)),
+      Text(
+        '채용 공고 ${list.length}건${mineCount > 0 ? ' · 관심기업($company) $mineCount건' : ''}',
+        style: AppText.bodyBold.copyWith(fontSize: 12.5),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        state.jobPostingsFromServer
+            ? '채용 사이트에서 모은 공고예요. 지원은 원문에서 해요.'
+            : '샘플 공고예요. 서버에 공고를 올리면 실제 공고로 바뀌어요.',
+        style: AppText.caption,
+      ),
       const SizedBox(height: 8),
       if (list.isEmpty) const EmptyState(icon: Icons.search_off, title: '조건에 맞는 공고가 없어요', desc: '검색어나 필터를 줄여 보세요.'),
       for (final o in list) OpportunityCard(o: o, onTap: () => AppNav.toProgramDetail(context, o.id)),

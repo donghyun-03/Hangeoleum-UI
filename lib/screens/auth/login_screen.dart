@@ -1,5 +1,6 @@
 // 로그인
 // 흐름: 청년(진단 전) → AI 대화 / 진단한 청년·기관 → 메인(홈) / 회원가입
+// 서버(Firebase)가 연결되어 있으면 Firebase Authentication 으로 로그인하고, 아니면 예전처럼 샘플 사용자로 들어갑니다.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -22,7 +23,25 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pw = TextEditingController();
   bool _showPw = false;
   bool _auto = false;
+  bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // 이미 로그인된 계정이 있으면 바로 홈으로 (앱 실행당 한 번)
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryRestore());
+  }
+
+  Future<void> _tryRestore() async {
+    final state = context.read<AppState>();
+    if (!state.hasBackend) return;
+    setState(() => _busy = true);
+    final ok = await state.restoreSession();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) _goHome(state.user.diagnosed);
+  }
 
   @override
   void dispose() {
@@ -31,14 +50,19 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// 개발용 미리보기: 샘플 사용자로 들어가기 (서버에 저장 안 함)
   void _enter(UserRole role, {required bool diagnosed}) {
     context.read<AppState>().loginAs(role, diagnosed: diagnosed);
+    _goHome(diagnosed);
+  }
+
+  void _goHome(bool diagnosed) {
     context.read<MainTabs>().go(MainTab.home);
     AppNav.resetTo(context, diagnosed ? Routes.main : Routes.diagnosis);
   }
 
-  void _login() {
-    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_email.text)) {
+  Future<void> _login() async {
+    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_email.text.trim())) {
       setState(() => _error = '이메일을 확인해 주세요.');
       return;
     }
@@ -46,8 +70,38 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = '비밀번호를 입력해 주세요.');
       return;
     }
-    // TODO(인증): 로그인 API 호출 → 응답의 role / diagnosed 로 분기
-    _enter(UserRole.youth, diagnosed: true);
+    final state = context.read<AppState>();
+    if (!state.hasBackend) {
+      // 서버 없이 실행 중 (firebase_options.dart 미설정): 샘플 사용자로 들어갑니다.
+      _enter(UserRole.youth, diagnosed: true);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await state.signIn(_email.text, _pw.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+    if (err == null) _goHome(state.user.diagnosed);
+  }
+
+  Future<void> _resetPassword() async {
+    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_email.text.trim())) {
+      setState(() => _error = '비밀번호를 찾을 이메일을 위 칸에 입력해 주세요.');
+      return;
+    }
+    final err = await context.read<AppState>().sendPasswordReset(_email.text);
+    if (!mounted) return;
+    setState(() => _error = err);
+    if (err == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('비밀번호 재설정 메일을 보냈어요. 메일함을 확인해 주세요.')),
+      );
+    }
   }
 
   @override
@@ -98,12 +152,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const Spacer(),
-                Text('비밀번호 찾기', style: AppText.caption.copyWith(fontSize: 12)),
+                GestureDetector(
+                  onTap: _resetPassword,
+                  child: Text('비밀번호 찾기', style: AppText.caption.copyWith(fontSize: 12)),
+                ),
               ],
             ),
             ErrorText(_error),
             const SizedBox(height: 10),
-            AppButton(label: '로그인', onPressed: _login),
+            AppButton(label: _busy ? '로그인 중…' : '로그인', onPressed: _busy ? null : _login),
             const SizedBox(height: 18),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -118,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
             // 개발용 미리보기: 백엔드 없이 각 흐름 확인
             const SizedBox(height: 36),
-            const TodoBox('개발용 미리보기 버튼입니다. 인증 연결 후 삭제하세요.'),
+            const TodoBox('개발용 미리보기 버튼입니다. 샘플 사용자로 들어가며 서버에 저장하지 않아요. 발표 전에 삭제하세요.'),
             AppButton(
               label: '청년 · 진단 전 → AI 대화',
               small: true,

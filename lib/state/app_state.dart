@@ -1,17 +1,24 @@
-// 앱 전역 상태 (provider 의 ChangeNotifier). 지금은 메모리에만 저장되어 앱을 끄면 초기화됩니다.
+// 앱 전역 상태 (provider 의 ChangeNotifier). 서버(Firebase)에 로그인하면 Firestore 에도 저장되고, 아니면 메모리에만 있습니다.
 // 기능별로 섹션을 나눠 두었습니다. 자기 기능 섹션만 수정하면 병합 충돌이 줄어듭니다.
 //
 // 화면에서 쓰는 법
 //   읽기(값이 바뀌면 다시 그림):  final state = context.watch<AppState>();
 //   액션 호출(버튼 onPressed 등): context.read<AppState>().toggleScrap(id);
 //
-// API 연결 시: 각 액션 안에서 서버를 호출하고 결과로 값을 바꾼 뒤 notifyListeners() 하면 됩니다.
+// 서버(Firebase): backend 가 있고 signIn/signUp 으로 로그인했으면, 각 액션이 값을 바꾼 뒤 _push 로 서버에도 저장합니다.
+//   화면은 지금처럼 동기 액션만 부르면 됩니다. 저장은 뒤에서 하고, 실패하면 콘솔에 [서버 저장 실패] 가 찍힙니다.
+//   개발용 미리보기 버튼(loginAs)으로 들어오면 서버에 저장하지 않습니다.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../data/backend.dart';
 import '../data/diagnosis_data.dart';
+import '../data/json_codec.dart';
 import '../data/mock_data.dart';
 import '../models/models.dart';
 import '../models/diagnosis_profile.dart';
+import '../models/posting_criteria.dart';
 import '../data/user_profile_store.dart';
 import '../services/llm_client.dart';
 import '../services/readiness_ai.dart';
@@ -27,7 +34,389 @@ class AppState extends ChangeNotifier {
 
   void updateUser(AppUser Function(AppUser u) change) {
     _user = change(_user);
+    _pushUser();
     notifyListeners();
+  }
+
+  // ───────────────────────── 서버 (Firebase) 로그인 · 저장
+  /// 서버. null 이면 메모리만 씁니다. (main.dart 에서 넣어 줌, 테스트에서는 가짜를 넣을 수 있음)
+  Backend? backend;
+  bool get hasBackend => backend != null;
+
+  /// 서버에 로그인한 사용자 uid. null 이면 서버에 저장하지 않습니다. (개발용 미리보기 버튼)
+  String? _uid;
+  bool get signedInToServer => _uid != null;
+
+  bool _restoreTried = false;
+
+  /// 서버 저장을 뒤에서 실행합니다. 화면을 기다리게 하지 않아요.
+  void _push(Future<void> Function(Backend b, String uid) write) {
+    final b = backend;
+    final uid = _uid;
+    if (b == null || uid == null) return;
+    unawaited(write(b, uid).catchError((Object e) => debugPrint('[서버 저장 실패] $e')));
+  }
+
+  void _pushUser() {
+    final u = _user;
+    _push((b, _) => b.saveUser(u));
+  }
+
+  void _pushHome() {
+    final home = _homeSnapshot();
+    _push((b, uid) => b.saveHome(uid, home));
+  }
+
+  /// 이메일 로그인. 성공하면 null, 실패하면 화면에 띄울 문장.
+  Future<String?> signIn(String email, String password) async {
+    final b = backend;
+    if (b == null) return '서버가 연결되어 있지 않아요. (firebase_options.dart 확인)';
+    try {
+      final uid = await b.signIn(email.trim(), password);
+      await _enterServer(uid, email: email.trim());
+      return null;
+    } on BackendAuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      debugPrint('[로그인 실패] $e');
+      return '내 정보를 불러오지 못했어요. 잠시 후 다시 해 주세요.';
+    }
+  }
+
+  /// 이메일 회원가입. [fill] 로 가입 화면에서 받은 정보를 채웁니다. 성공하면 null.
+  Future<String?> signUp({
+    required String email,
+    required String password,
+    required UserRole role,
+    required AppUser Function(AppUser u) fill,
+  }) async {
+    final b = backend;
+    if (b == null) return '서버가 연결되어 있지 않아요. (firebase_options.dart 확인)';
+    try {
+      final uid = await b.signUp(email.trim(), password);
+      _resetSession();
+      _clearMine();
+      _uid = uid;
+      _user = fill(blankUser(uid, email: email.trim(), role: role));
+      profileStore = MemoryUserProfileStore();
+      await b.saveUser(_user);
+      await _loadShared();
+      notifyListeners();
+      return null;
+    } on BackendAuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      debugPrint('[가입 실패] $e');
+      return '가입 정보를 저장하지 못했어요. 잠시 후 다시 해 주세요.';
+    }
+  }
+
+  /// 앱을 켰을 때 이미 로그인된 계정이 있으면 이어서 들어갑니다. (앱 실행당 한 번만)
+  Future<bool> restoreSession() async {
+    if (_restoreTried) return false;
+    _restoreTried = true;
+    final uid = backend?.currentUid;
+    if (uid == null) return false;
+    try {
+      await _enterServer(uid);
+      return true;
+    } catch (e) {
+      debugPrint('[자동 로그인 실패] $e');
+      return false;
+    }
+  }
+
+  /// 비밀번호 재설정 메일. 성공하면 null
+  Future<String?> sendPasswordReset(String email) async {
+    final b = backend;
+    if (b == null) return '서버가 연결되어 있지 않아요.';
+    try {
+      await b.sendPasswordReset(email.trim());
+      return null;
+    } on BackendAuthException catch (e) {
+      return e.message;
+    }
+  }
+
+  /// 서버에서 내 데이터를 불러와 상태를 바꿉니다.
+  Future<void> _enterServer(String uid, {String email = ''}) async {
+    final b = backend!;
+    _restoreTried = true;
+    final mine = await b.loadMine(uid);
+    _resetSession();
+    _uid = uid;
+    _user = mine.user ?? blankUser(uid, email: email);
+    if (mine.user == null) _pushUser(); // 처음 로그인: Users/{uid} 문서 만들기
+    _records
+      ..clear()
+      ..addAll(mine.records);
+    _scraps
+      ..clear()
+      ..addAll(mine.scraps);
+    _applications
+      ..clear()
+      ..addAll(mine.applications);
+    _applyHome(mine.home);
+    // 같이 보는 데이터(팀 글·공고·관심기업 기준)를 먼저 받아야 준비도가 공고 기준으로 계산돼요.
+    await _loadShared();
+    // 진단 답·준비도·튜토리얼은 기존 저장소(profileStore)에 넣어 두고 _loadProfile 로 읽습니다.
+    profileStore = MemoryUserProfileStore();
+    if (mine.profile != null) profileStore.save(uid, mine.profile!);
+    _loadProfile();
+    await _refreshCrawlStatus();
+    notifyListeners();
+  }
+
+  /// 팀 모집 글 · 기관 프로그램 (모두 같이 보는 데이터). 실패해도 로그인은 계속합니다.
+  Future<void> _loadShared() async {
+    final b = backend;
+    if (b == null) return;
+    try {
+      final posts = await b.loadTeamPosts();
+      final ids = {for (final p in posts) p.id};
+      _teamPosts
+        ..clear()
+        ..addAll(posts)
+        // TODO(서버): 시연용 샘플 모집 글. 실제 글이 충분히 쌓이면 지우세요.
+        ..addAll(mockTeamPosts.where((p) => !ids.contains(p.id)));
+    } catch (e) {
+      debugPrint('[팀 모집 글 불러오기 실패] $e');
+    }
+    try {
+      final programs = await b.loadPrograms();
+      _programs
+        ..clear()
+        ..addAll(programs);
+    } catch (e) {
+      debugPrint('[프로그램 불러오기 실패] $e');
+    }
+    await loadCrawledData();
+  }
+
+  // ───────────────────────── 크롤링 데이터 (STEP 4 공고 · 관심기업 공고 기준)
+  // 크롤러(tool/crawl_postings.py → tool/upload_to_firestore.py)가 Firestore 에 올리고, 앱은 읽기만 합니다.
+
+  final List<PostingCriteria> _criteria = [];
+  List<PostingCriteria> get companyCriteria => List.unmodifiable(_criteria);
+
+  int _jobPostingCount = 0;
+
+  /// STEP 4 가 서버 공고(크롤링)인지. false 면 샘플 공고
+  bool get jobPostingsFromServer => _jobPostingCount > 0;
+
+  /// 내 관심기업·희망 직무에 맞는 공고 기준. 없으면 null → 준비도는 러프 기준
+  PostingCriteria? get targetCriteria {
+    final d = effectiveDiagnosis;
+    return matchCriteria(_criteria, company: d.targetCompanyName, job: d.targetJobName);
+  }
+
+  String? _crawlStatus;
+
+  /// 내 관심기업 공고 기준 요청 상태 ('pending' / 'done' / 'not_found' / 'error' / null=요청 안 함)
+  String? get crawlRequestStatus => _crawlStatus;
+
+  /// STEP 4 공고와 관심기업 기준을 서버에서 다시 받습니다. (로그인할 때, 자세히 보기에서 새로고침)
+  /// 공고가 하나도 없으면 STEP 4 는 샘플을 그대로 둡니다.
+  Future<void> loadCrawledData() async {
+    final b = backend;
+    if (b == null) return;
+    try {
+      final postings = await b.loadJobPostings();
+      if (postings.isNotEmpty) {
+        // STEP 4 공고 목록(mockOpportunities 의 STEP 4 부분)을 서버 공고로 바꿉니다.
+        // 같은 목록을 홈 추천·스크랩·전체 탭·프로그램 상세가 함께 보므로 한 곳만 바꾸면 돼요.
+        mockOpportunities
+          ..removeWhere((o) => o.step == 4)
+          ..addAll(postings);
+      }
+      _jobPostingCount = postings.length;
+    } catch (e) {
+      debugPrint('[채용 공고 불러오기 실패] $e');
+    }
+    try {
+      _criteria
+        ..clear()
+        ..addAll(await b.loadCompanyCriteria());
+    } catch (e) {
+      debugPrint('[관심기업 기준 불러오기 실패] $e');
+    }
+    await loadYouthPolicies(notify: false);
+    notifyListeners();
+  }
+
+  // ───────────────────────── 온통청년 정책 (STEP 3 · 마감 임박 · 새 소식 알림)
+  // tool/daily_sync.py 가 하루 한 번 Firestore YouthPolicies 에 올립니다. 서버에 아직 없으면
+  // 앱에 넣어 둔 정책(lib/data/ontong_programs.dart, 만든 날 기준)을 그대로 씁니다.
+
+  int _policyCount = 0;
+
+  /// STEP 3 가 서버 정책(매일 갱신)인지. false 면 앱에 넣어 둔 정책
+  bool get policiesFromServer => _policyCount > 0;
+
+  Future<void> loadYouthPolicies({bool notify = true}) async {
+    final b = backend;
+    if (b == null) return;
+    try {
+      final lists = await b.loadYouthPolicies();
+      if (lists.isEmpty) return;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      serverPolicies
+        ..clear()
+        ..addEntries([...lists.step3, ...lists.deadline, ...lists.fresh].map((p) => MapEntry(p.id, p)));
+      if (lists.step3.isNotEmpty) {
+        // STEP 3 카드(mockOpportunities 의 STEP 3 부분)를 서버 정책으로. 홈 추천·스크랩·전체 탭이 같은 목록을 봐요
+        mockOpportunities
+          ..removeWhere((o) => o.step == 3)
+          ..addAll([for (final p in lists.step3) if (!p.isClosedOn(today)) opportunityOfPolicy(p)]);
+      }
+      // 정책 알림(마감 임박·새 소식)을 서버 것으로. 이미 읽은 알림은 읽음 상태를 유지해요
+      final read = {for (final n in _notices) if (n.read) n.id};
+      final fromServer = [
+        for (final p in lists.deadline) ?policyNotice(p, deadline: true),
+        for (final p in lists.fresh) ?policyNotice(p, deadline: false),
+      ];
+      _notices
+        ..removeWhere((n) => n.programId != null && n.step == null)
+        ..insertAll(0, [for (final n in fromServer) read.contains(n.id) ? n.markRead() : n]);
+      _policyCount = lists.step3.length;
+    } catch (e) {
+      debugPrint('[온통청년 정책 불러오기 실패] $e');
+    }
+    if (notify) notifyListeners();
+  }
+
+  /// 테스트·시연용: 관심기업 기준을 직접 넣습니다.
+  @visibleForTesting
+  void setCompanyCriteria(List<PostingCriteria> list) {
+    _criteria
+      ..clear()
+      ..addAll(list);
+    notifyListeners();
+  }
+
+  /// 상태를 묻는 중에 새 요청을 넣으면 늦게 온 옛 답이 덮어쓰지 않게 하는 번호
+  int _crawlGen = 0;
+
+  Future<void> _refreshCrawlStatus() async {
+    final gen = ++_crawlGen;
+    final b = backend;
+    final company = effectiveDiagnosis.targetCompanyName;
+    if (b == null || company == null || targetCriteria != null) {
+      _crawlStatus = null;
+      return;
+    }
+    String? status;
+    try {
+      status = await b.crawlRequestStatus(criteriaKey(company, effectiveDiagnosis.targetJobName ?? ''));
+    } catch (_) {
+      status = null;
+    }
+    if (gen == _crawlGen) _crawlStatus = status;
+  }
+
+  /// 내 관심기업 공고 기준이 없을 때 크롤러에게 요청합니다. 성공하면 null, 실패하면 화면에 띄울 문장.
+  /// 요청은 팀이 크롤러를 돌릴 때(GitHub Actions '공고 수집' → requests) 처리돼요.
+  Future<String?> requestTargetCriteria() async {
+    final b = backend;
+    final uid = _uid;
+    final d = effectiveDiagnosis;
+    final company = d.targetCompanyName;
+    if (company == null) return '먼저 관심기업 이름을 정해 주세요.';
+    if (b == null || uid == null) return '서버에 로그인해야 요청할 수 있어요.';
+    _crawlGen++;
+    try {
+      await b.requestCrawl(uid, company: company, job: d.targetJobName ?? '', field: d.interestGroup);
+      _crawlStatus = 'pending';
+      notifyListeners();
+      return null;
+    } catch (e) {
+      debugPrint('[공고 기준 요청 실패] $e');
+      // 이미 처리 대기 중인 요청이면 규칙상 다시 쓸 수 없어요.
+      _crawlStatus = 'pending';
+      notifyListeners();
+      return '이미 요청했거나 지금은 요청할 수 없어요.';
+    }
+  }
+
+  /// 로그인한 사람마다 새로 시작하는 값 (AI 판단, 튜토리얼, 끌리는 것 …)
+  void _resetSession() {
+    _diagnosis = DiagnosisProfile.empty;
+    _aiReadiness = null;
+    _aiSignature = null;
+    _failedSignature = null;
+    _readinessError = null;
+    _tutorialClosed = false;
+    _tutorialSkipped.clear();
+    _likes.clear();
+    _aiRecs = null;
+    _aiRecsSignature = null;
+    _failedRecsSignature = null;
+    _stageAskSnoozedAt = null;
+  }
+
+  /// 내 데이터 비우기 (서버 계정으로 들어갈 때 샘플 데이터 대신)
+  void _clearMine() {
+    _records.clear();
+    _scraps.clear();
+    _applications.clear();
+    _applyHome(HomeProgress.empty);
+  }
+
+  /// 서버 계정에서 나올 때 샘플 데이터로 되돌리기 (미리보기 버튼이 예전처럼 보이도록)
+  void _restoreMocks() {
+    _records
+      ..clear()
+      ..addAll(mockRecords);
+    _scraps
+      ..clear()
+      ..addAll(mockScraps);
+    _applications.clear();
+    _missions
+      ..clear()
+      ..addAll(mockMissions);
+    _missionDoneLog.clear();
+    for (final ids in [..._completedHomeActivityIds.values, ..._stoppedActivityIds.values]) {
+      ids.clear();
+    }
+    _homeAddedOpportunityIds.clear();
+    _teamPosts
+      ..clear()
+      ..addAll(mockTeamPosts);
+    _programs.clear();
+  }
+
+  HomeProgress _homeSnapshot() => HomeProgress(
+        completed: {for (final e in _completedHomeActivityIds.entries) e.key: {...e.value}},
+        stopped: {for (final e in _stoppedActivityIds.entries) e.key: {...e.value}},
+        added: {..._homeAddedOpportunityIds},
+        missions: {
+          for (final m in _missions)
+            if (m.status != MissionStatus.todo) m.id: MissionProgress(status: m.status, due: m.due),
+        },
+        missionDoneLog: [..._missionDoneLog],
+      );
+
+  void _applyHome(HomeProgress h) {
+    for (final step in const [2, 3, 4]) {
+      _completedHomeActivityIds[step] = {...?h.completed[step]};
+      _stoppedActivityIds[step] = {...?h.stopped[step]};
+    }
+    _homeAddedOpportunityIds
+      ..clear()
+      ..addAll(h.added);
+    _missions
+      ..clear()
+      ..addAll([
+        for (final m in mockMissions)
+          switch (h.missions[m.id]) {
+            final p? => m.copyWith(status: p.status, due: p.due, clearDue: p.due == null),
+            null => m.copyWith(status: MissionStatus.todo, clearDue: true),
+          },
+      ]);
+    _missionDoneLog
+      ..clear()
+      ..addAll(h.missionDoneLog);
   }
 
   /// 홈에서 최소 활동 수를 완료한 뒤 다음 STEP으로 이동합니다.
@@ -50,6 +439,7 @@ class AppState extends ChangeNotifier {
     _user = _user.copyWith(
       currentStep: currentStep + 1,
     );
+    _pushUser();
 
     notifyListeners();
     return true;
@@ -57,7 +447,7 @@ class AppState extends ChangeNotifier {
 
 
 
-  /// TODO(인증): 로그인 API 연결 후 응답의 role / diagnosed 로 교체
+  /// 개발용 미리보기 로그인 (샘플 사용자, 서버에 저장하지 않음). 실제 로그인은 [signIn]
   void loginAs(UserRole role, {bool diagnosed = true}) {
     _user = _user.copyWith(
       role: role,
@@ -75,6 +465,12 @@ class AppState extends ChangeNotifier {
 
   void logout() {
     _saveProfile();
+    final b = backend;
+    if (_uid != null && b != null) {
+      unawaited(b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e')));
+      _uid = null;
+      _restoreMocks();
+    }
     _user = mockUser;
     _diagnosis = DiagnosisProfile.empty;
     _aiReadiness = null;
@@ -102,6 +498,7 @@ class AppState extends ChangeNotifier {
       final j = _missionDoneLog.lastIndexWhere((e) => e.id == id);
       if (j >= 0) _missionDoneLog.removeAt(j);
     }
+    _pushHome();
     notifyListeners();
   }
   
@@ -170,6 +567,7 @@ class AppState extends ChangeNotifier {
     }
 
     if (stoppedIds.add(activityId)) {
+      _pushHome();
       notifyListeners();
     }
   }
@@ -186,6 +584,7 @@ class AppState extends ChangeNotifier {
         _stoppedActivityIds[step]?.remove(activityId) ?? false;
 
     if (changed) {
+      _pushHome();
       notifyListeners();
     }
   }
@@ -197,11 +596,13 @@ class AppState extends ChangeNotifier {
   void saveRecord(ActivityRecord r) {
     _records.removeWhere((x) => x.id == r.id);
     _records.insert(0, r);
+    _push((b, uid) => b.saveRecord(uid, r));
     notifyListeners();
   }
 
   void removeRecord(String id) {
     _records.removeWhere((x) => x.id == id);
+    _push((b, uid) => b.deleteRecord(uid, id));
     notifyListeners();
   }
 
@@ -218,6 +619,17 @@ class AppState extends ChangeNotifier {
     final v = _scraps.where((s) => s.applied).toList();
     v.sort((a, b) => (b.appliedAt ?? b.scrappedAt).compareTo(a.appliedAt ?? a.scrappedAt));
     return v;
+  }
+
+  /// 스크랩 하나를 서버와 맞춥니다. 목록에 있으면 저장, 없으면 삭제
+  void _pushScrap(String opportunityId) {
+    final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
+    if (i < 0) {
+      _push((b, uid) => b.deleteScrap(uid, opportunityId));
+    } else {
+      final s = _scraps[i];
+      _push((b, uid) => b.saveScrap(uid, s));
+    }
   }
 
   bool isScrapped(String opportunityId) => _scraps.any((s) => s.opportunityId == opportunityId && s.bookmarked);
@@ -237,6 +649,7 @@ class AppState extends ChangeNotifier {
     } else {
       _scraps.removeAt(i);
     }
+    _pushScrap(opportunityId);
     notifyListeners();
   }
 
@@ -253,6 +666,7 @@ class AppState extends ChangeNotifier {
           ? s.copyWith(applied: true, appliedAt: s.appliedAt ?? DateTime.now(), stage: s.stage ?? ApplyStage.applied)
           : s.copyWith(applied: false, clearApply: true);
     }
+    _pushScrap(opportunityId);
     notifyListeners();
   }
 
@@ -261,6 +675,7 @@ class AppState extends ChangeNotifier {
     final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
     if (i < 0) return;
     _scraps[i] = _scraps[i].copyWith(applied: true, appliedAt: _scraps[i].appliedAt ?? DateTime.now(), stage: stage);
+    _pushScrap(opportunityId);
     notifyListeners();
   }
 
@@ -268,6 +683,7 @@ class AppState extends ChangeNotifier {
     final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
     if (i < 0) return;
     _scraps[i] = _scraps[i].copyWith(memo: memo);
+    _pushScrap(opportunityId);
     notifyListeners();
   }
 
@@ -320,9 +736,10 @@ class AppState extends ChangeNotifier {
   /// 내가 쓴 모집 글인지
   bool isMyPost(TeamPost p) => p.leaderId == _user.id;
 
-  /// TODO(API): 모집 글 등록
+  /// 모집 글 등록 (서버에 로그인했으면 TeamPosts 컬렉션에도 저장)
   void addTeamPost(TeamPost p) {
     _teamPosts.insert(0, p);
+    _push((b, _) => b.addTeamPost(p));
     notifyListeners();
   }
 
@@ -336,15 +753,18 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// TODO(API): 팀 신청 전송
+  /// 팀 신청 (서버에는 Users/{uid}/TeamApplications 에 저장)
+  /// TODO(서버): 팀장이 신청을 보고 수락하는 화면이 생기면 TeamPosts/{postId}/Applications 에도 저장
   void applyTeam(TeamApplication a) {
     _applications.removeWhere((x) => x.postId == a.postId);
     _applications.add(a);
+    _push((b, uid) => b.saveTeamApplication(uid, a));
     notifyListeners();
   }
 
   void cancelTeamApplication(String postId) {
     _applications.removeWhere((x) => x.postId == postId);
+    _push((b, uid) => b.deleteTeamApplication(uid, postId));
     notifyListeners();
   }
 
@@ -354,6 +774,7 @@ class AppState extends ChangeNotifier {
 
   void addProgram(Program p) {
     _programs.insert(0, p);
+    _push((b, uid) => b.addProgram(uid, p));
     notifyListeners();
   }
 
@@ -408,6 +829,7 @@ class AppState extends ChangeNotifier {
     } else {
       completedIds.add(activityId);
     }
+    _pushHome();
 
     notifyListeners();
   }
@@ -427,6 +849,7 @@ class AppState extends ChangeNotifier {
     final cleared = _stoppedActivityIds[step]?.remove(id) ?? false;
 
     if (added || cleared) {
+      _pushHome();
       notifyListeners();
     }
   }
@@ -434,6 +857,7 @@ class AppState extends ChangeNotifier {
   /// 추가를 취소합니다. (추천 카드의 "실행 취소"용)
   void removeHomeOpportunity({required String id, required int step}) {
     if (_homeAddedOpportunityIds.remove(id)) {
+      _pushHome();
       notifyListeners();
     }
   }
@@ -482,6 +906,7 @@ class AppState extends ChangeNotifier {
         doneTeamIds: doneTeamIds,
         likes: _likes,
         needsDirection: needsDirection,
+        posting: targetCriteria, // 관심기업 공고를 가져왔으면 공고 기준, 아니면 러프 기준
       );
 
   /// AI 판단기. 키 없이 실행하면 null → 규칙 계산만 씁니다. (테스트에서 가짜로 바꿔 끼울 수 있어요)
@@ -657,6 +1082,10 @@ class AppState extends ChangeNotifier {
     _reopenTutorialIfNeeded(old, _diagnosis);
     if (slotKey == 'interest') {
       _user = _user.copyWith(interests: _diagnosis.interests);
+      _pushUser();
+    }
+    if (slotKey == 'target_company_name' || slotKey == 'target_job_name') {
+      unawaited(_refreshCrawlStatus().then((_) => notifyListeners()));
     }
     _saveProfile();
     notifyListeners();
@@ -670,6 +1099,7 @@ class AppState extends ChangeNotifier {
     if (d.interests.isEmpty) {
       d = d.withAnswer('interest', field ?? fieldFromMajor(_user.major) ?? 'IT·데이터');
       _user = _user.copyWith(interests: d.interests);
+      _pushUser();
     }
     final visible = visibleQuestions(d.answers).map((q) => q.slotKey).toSet();
     if (visible.contains('target_clarity')) {
@@ -721,17 +1151,16 @@ class AppState extends ChangeNotifier {
 
   void _saveProfile() {
     if (isInstitution) return;
-    profileStore.save(
-      _user.id,
-      StoredProfile(
-        diagnosis: _diagnosis,
-        readinessJson: _aiReadiness?.toJson(),
-        readinessSignature: _aiSignature,
-        tutorialClosed: _tutorialClosed,
-        tutorialSkipped: {..._tutorialSkipped},
-        likes: [..._likes],
-      ),
+    final p = StoredProfile(
+      diagnosis: _diagnosis,
+      readinessJson: _aiReadiness?.toJson(),
+      readinessSignature: _aiSignature,
+      tutorialClosed: _tutorialClosed,
+      tutorialSkipped: {..._tutorialSkipped},
+      likes: [..._likes],
     );
+    profileStore.save(_user.id, p);
+    _push((b, uid) => b.saveProfile(uid, p));
   }
 
   void _loadProfile() {
@@ -748,7 +1177,7 @@ class AppState extends ChangeNotifier {
     final j = p.readinessJson;
     if (j != null) {
       final rule = _readinessInput.ruleResult();
-      _aiReadiness = ReadinessResult.fromJson(j, target: rule.target, stage: rule.stage);
+      _aiReadiness = ReadinessResult.fromJson(j, target: rule.target, stage: rule.stage, eligibility: rule.eligibility);
       _aiSignature = p.readinessSignature;
     }
   }

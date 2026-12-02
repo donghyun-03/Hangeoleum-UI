@@ -1,0 +1,2 @@
+# tool/upload_to_firestore.py 에만 필요 (크롤링·추출 스크립트는 표준 라이브러리만 씀)
+firebase-admin>=6.5

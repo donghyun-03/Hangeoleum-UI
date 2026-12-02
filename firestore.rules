@@ -1,0 +1,74 @@
+// 한걸음 Cloud Firestore 보안 규칙
+// 적용: Firebase 콘솔 → Firestore Database → 규칙 탭에 이 내용을 붙여 넣고 [게시]
+//       (또는 firebase CLI: firebase deploy --only firestore:rules)
+//
+// - Users/{uid} 와 그 아래(Records, Scraps, TeamApplications)는 본인만 읽고 씁니다.
+// - TeamPosts, Programs 는 로그인한 사람 모두 읽고, 쓴 사람만 고치거나 지웁니다.
+// - JobPostings, CompanyCriteria 는 로그인한 사람 모두 읽기만, YouthPolicies 는 누구나 읽기만. 쓰기는 서버 스크립트(Admin SDK)만 합니다.
+// - CrawlRequests 는 로그인한 사람이 '공고 기준 요청'을 넣고, 크롤러가 처리합니다.
+// - 그 밖의 경로는 모두 막혀 있습니다. 새 컬렉션을 쓰려면 여기에 규칙을 추가해야 해요.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // 내 정보 + 진단(profile) + 홈 진행 상황(home)
+    match /Users/{uid} {
+      allow read, write: if isMe(uid);
+
+      // 활동 기록, 스크랩, 내 팀 신청
+      match /{sub=**} {
+        allow read, write: if isMe(uid);
+      }
+    }
+
+    // 팀원 모집 글
+    match /TeamPosts/{postId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.leaderId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.leaderId == request.auth.uid;
+    }
+
+    // STEP 4 채용 공고 · 관심기업 기준 — 크롤러(tool/upload_to_firestore.py, Admin SDK)만 씀. 앱은 읽기만
+    match /JobPostings/{postingId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /CompanyCriteria/{key} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // 온통청년 청년정책 (하루 한 번 tool/daily_sync.py 가 올림). 정책 정보라 로그인 없이도 읽을 수 있게
+    match /YouthPolicies/{policyId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // 앱 → 크롤러 "이 회사 공고 기준 가져와 주세요" 요청 (문서 id = 회사__직무)
+    // 새 요청이나, 끝난 요청(done·not_found·error)을 다시 요청하는 것만 됩니다. 처리 결과(status)는 크롤러만 바꿔요.
+    match /CrawlRequests/{key} {
+      function validRequest() {
+        let d = request.resource.data;
+        return d.requestedBy == request.auth.uid
+          && d.status == 'pending'
+          && d.company is string && d.company.size() > 0 && d.company.size() <= 40
+          && d.job is string && d.job.size() <= 40;
+      }
+      allow read: if signedIn();
+      allow create: if signedIn() && validRequest();
+      allow update: if signedIn() && resource.data.status != 'pending' && validRequest();
+    }
+
+    // 기관이 등록한 프로그램
+    match /Programs/{programId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}

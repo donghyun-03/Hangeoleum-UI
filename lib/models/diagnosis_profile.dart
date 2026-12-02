@@ -1,4 +1,5 @@
 import '../data/diagnosis_data.dart';
+import '../data/interest_groups.dart';
 
 /// 진단 정보가 쓰이는 곳. 용도마다 필요한 항목이 다릅니다.
 enum DiagnosisUse {
@@ -27,8 +28,7 @@ class DiagnosisProfile {
   /// 진단을 안 하고 들어왔을 때 쓰는 기본값.
   /// 교육·공모전 탐색 단계, 하루 30분, 기업은 고민 중으로 두고 관심 분야는 회원 정보에서 가져옵니다.
   factory DiagnosisProfile.fallback({List<String> interests = const []}) {
-    const fields = {'IT·데이터', '디자인·영상', '사무·행정'};
-    final field = interests.where(fields.contains).firstOrNull;
+    final field = interests.where((i) => interestGroupOf(i) != null).firstOrNull;
     return DiagnosisProfile({
       'current_status': '잘 모르겠어요.',
       'primary_goal': '경험 쌓기',
@@ -83,6 +83,9 @@ class DiagnosisProfile {
 
   /// 관심 분야 원래 답 ('아직 잘 모르겠어요' 포함)
   String? get interest => answers['interest'];
+
+  /// 관심 분야를 준비도 기준표 묶음으로 (IT·데이터 / 디자인·영상 / 사무·행정 / 기타). 모르면 null
+  String? get interestGroup => interestGroupOf(interest);
 
   /// 직접 입력한 목표 기업 이름 (없거나 건너뛰면 null)
   String? get targetCompanyName => _text('target_company_name');

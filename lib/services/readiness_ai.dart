@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import '../models/diagnosis_profile.dart';
 import '../models/models.dart';
+import '../models/posting_criteria.dart';
 import 'llm_client.dart';
 import 'readiness_service.dart';
 import 'recommend_ai.dart';
@@ -24,7 +25,11 @@ class ReadinessInput {
     this.likes = const [],
     this.needsDirection = false,
     this.candidates = const [],
+    this.posting,
   });
+
+  /// 관심기업 공고에서 모은 기준 (AppState.targetCriteria). null 이면 러프 기준
+  final PostingCriteria? posting;
 
   /// 홈 추천 활동 후보(STEP 1~4). 있으면 같은 호출에서 AI 가 최대 3개를 같이 고릅니다.
   /// signature 에는 넣지 않습니다. (후보 목록은 준비도 결과로 만들어져서 넣으면 서로 물고 돕니다)
@@ -39,6 +44,7 @@ class ReadinessInput {
         likes: likes,
         needsDirection: needsDirection,
         candidates: c,
+        posting: posting,
       );
 
   /// 분야·기업·직무를 정말 모르는 사람인지 (AppState.needsDirection). true 일 때만 방향 추천을 받습니다.
@@ -64,6 +70,8 @@ class ReadinessInput {
         'r': [for (final r in records) '${r.id}:${r.title}:${r.star.r}:${r.attachments.length}'],
         't': [for (final p in acceptedTeams) '${p.id}:${doneTeamIds.contains(p.id)}'],
         'k': likes,
+        // 공고 기준이 새로 들어오거나 다시 수집되면 AI 판단도 다시 받습니다.
+        'p': posting == null ? null : '${posting!.key}:${posting!.fetchedAt}:${posting!.postingCount}',
       });
 
   ReadinessResult ruleResult() => ReadinessService.evaluate(
@@ -72,6 +80,7 @@ class ReadinessInput {
         records: records,
         acceptedTeams: acceptedTeams,
         doneTeamIds: doneTeamIds,
+        posting: posting,
       );
 }
 
@@ -105,6 +114,16 @@ class BazeReadinessJudge implements ReadinessJudge {
 - gaps: 부족한 점 최대 3개, 쉬운 말 한 문장씩. evidence: 반영한 기록·성적 제목.
 - next_action: 이 항목을 채우려면 지금 할 일 한 줄 (25자 이내).
 
+기준은 [목표 기준]의 "기준 출처"를 따라.
+- 관심기업 실제 공고: [공고 기준]에 적힌 값이 최우선이야. 학점·어학은 공고 필수 기준 대비로, certificate 는 공고에 나온 자격증, job_skill 은 공고에 자주 나온 기술·직무를 기록과 직접 대조해서 매겨.
+  · 공고가 언급하지 않는 항목(예: 어학 기준 없음, 자격증 언급 없음)은 weight 를 낮게. 포트폴리오·협업 언급 비율이 높으면 portfolio 를 높게.
+  · 공고 본문을 못 읽었거나(본문 0건) 공고가 1건뿐이면 참고 비중에서 크게 벗어나지 마.
+  · [지원 자격]에 학력 조건이 있으면 점수와 따로 summary 첫마디로 알려 줘. 학력 때문에 점수를 깎지는 마.
+- 러프 기준(기업 유형별 앱 기준값): 실제 공고가 아니야. 회사 이름이 있어도 그 회사 기준을 아는 척 지어내지 말고, 기업 유형·분야의 일반적인 신입 기준으로 판단해.
+
+지금 상황(하루 상태 단계·하루 투자 시간)은 점수와 weight 에 넣지 마. 점수는 "목표 기업 기준까지 얼마나 왔나"만 뜻해.
+- 상황은 fill·next_action 의 크기에만 반영해. 생활 리듬·사람 만나기 단계이거나 하루 10분이면 10분 안에 끝나는 한 걸음으로.
+
 종합 준비도 score: 항목 점수에 "참고 비중"을 곱해 더한 값. 그보다 높게 주지 마.
 fill: 지금 채우면 좋은 것 하나. 채웠을 때 준비도가 가장 많이 오르고 지금 해볼 만한 항목.
 - 사용자 단계가 "생활 리듬" 이면 큰 활동(프로젝트·공모전) 대신 생활 리듬 활동을, "사람 만나기" 면 교류 활동을 title 로 줘.
@@ -127,6 +146,23 @@ ${BazeRecommendJudge.rules}
 "fill":{"key":"portfolio","title":"","reason":""},
 "direction":{"message":"","fields":[""],"jobs":[{"name":"","why":""}],"company_types":[{"name":"","why":""}]},
 "picks":[{"id":"","reason":""}]}''';
+
+  /// [공고 기준] 블록. 러프 기준이면 빈 문자열
+  static String postingLines(PostingCriteria? p, List<String> eligibility) {
+    if (p == null) return '';
+    String list(List<String> v) => v.isEmpty ? '언급 거의 없음' : v.join(', ');
+    return [
+      '[공고 기준] ${p.basisLabel} · 본문을 읽은 공고 ${p.detailCount}건',
+      '- 필수 학력: ${p.education?.label ?? '알 수 없음'}',
+      '- 필수 학점: ${p.minGpa == null ? '언급 거의 없음' : '${p.minGpa} / 4.5 이상'}',
+      '- 어학: ${p.minEnglish != null ? '필수 토익 환산 ${p.minEnglish}점 이상' : (p.englishPreferred ? '우대만 있음' : '언급 거의 없음')}',
+      '- 공고에 나온 자격증: ${list(p.certificates)}',
+      '- 공고에 자주 나온 기술·직무: ${list(p.skills)}',
+      '- 포트폴리오·깃허브 언급 ${(p.portfolioRate * 100).round()}% · 협업 언급 ${(p.teamworkRate * 100).round()}%',
+      '- 경력 조건: ${list(p.careers)}',
+      '[지원 자격] ${eligibility.isEmpty ? '특이사항 없음' : eligibility.join(' / ')}',
+    ].join('\n');
+  }
 
   static String userPrompt(ReadinessInput i, ReadinessResult rule) {
     final u = i.user;
@@ -152,11 +188,13 @@ ${BazeRecommendJudge.rules}
 - 끌리는 것(직접 적음): ${i.likes.isEmpty ? '없음' : i.likes.join(', ')}
 
 [목표 기준]
-- 기준: ${t.label}
+- 기준: ${t.label}${t.interestName != null && t.interestName != t.field ? ' (관심 분야 상세: ${t.interestName})' : ''}
+- 기준 출처: ${t.fromPosting ? '관심기업 실제 공고 — ${t.basisLabel}' : '러프 기준 (기업 유형별 앱 기준값, 실제 공고 아님)'}
 - 목표 학점 ${t.gpa45} / 4.5
-- 어학: 서류 커트라인 토익 ${t.toeicCutoff}점 정도, 목표 ${t.toeic}점 (목표 회사를 알면 그 회사 기준으로 판단해)
+- 어학: 서류 커트라인 토익 ${t.toeicCutoff}점 정도, 목표 ${t.toeic}점
 - 방향 추천 필요: ${i.needsDirection ? '예' : '아니오'}
 - 참고 비중(합 100): $weights
+${postingLines(t.posting, rule.eligibility)}
 
 [활동 기록 ${records.length}개]
 ${records.isEmpty ? '- 없음' : records.join('\n')}
@@ -244,6 +282,7 @@ $_shape''';
       summary: text(json['summary']),
       direction: json['direction'] is Map ? Direction.fromJson(Map<String, dynamic>.from(json['direction'] as Map)) : null,
       judgedAt: DateTime.now(),
+      eligibility: rule.eligibility,
       picks: [
         for (final p in (json['picks'] as List? ?? const []))
           if (p is Map && '${p['id'] ?? ''}'.trim().isNotEmpty) (id: '${p['id']}'.trim(), reason: '${p['reason'] ?? ''}'.trim()),

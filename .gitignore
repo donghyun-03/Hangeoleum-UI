@@ -42,3 +42,11 @@ windows/flutter/ephemeral/
 # 비밀 값
 .env
 .env.*
+
+# 파이썬 도구 캐시
+__pycache__/
+
+# Firebase 서비스 계정 키 (tool/upload_to_firestore.py) — 절대 올리지 않기
+*firebase-adminsdk*.json
+serviceAccount*.json
+*-admin-key.json

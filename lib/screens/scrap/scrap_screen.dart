@@ -99,7 +99,7 @@ class _ScrapCard extends StatelessWidget {
               Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 TagBadge('STEP ${o.step}', tone: BadgeTone.gray),
                 Text(o.step == 4 ? o.field : kindLabel[o.kind]!, style: AppText.caption.copyWith(fontSize: 11)),
-                TagBadge('D-${o.dday}', tone: o.dday <= 7 ? BadgeTone.red : BadgeTone.gray),
+                TagBadge(o.ddayLabel, tone: !o.alwaysOpen && o.dday <= 7 ? BadgeTone.red : BadgeTone.gray),
               ]),
               const SizedBox(height: 4),
               Text(o.title, style: AppText.bodyBold, maxLines: 2, overflow: TextOverflow.ellipsis),

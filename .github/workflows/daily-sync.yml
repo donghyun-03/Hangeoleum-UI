@@ -1,0 +1,59 @@
+# 한걸음 하루 한 번 서버 데이터 갱신 (tool/daily_sync.py)
+#   온통청년 정책 → YouthPolicies, 앱 요청 공고 수집, 오래된 관심기업 기준 다시 수집, 마감 공고 지우기
+#
+# ⚠ 지금은 꺼져 있어요. 아래 두 가지를 다 해야 실제로 돌아갑니다.
+#   1) 저장소 Settings → Secrets and variables → Actions
+#        Secrets  : FIREBASE_SERVICE_ACCOUNT (서비스 계정 키 JSON 내용 전체), ONTONG_API_KEY (온통청년 인증키)
+#   2) 같은 화면 Variables 탭 → New repository variable → 이름 DAILY_SYNC_ENABLED, 값 true
+#   변수가 true 가 아니면 매일 예약 실행이 와도 job 이 통째로 건너뛰어집니다 (API 호출 0번).
+#   끄려면 변수를 false 로 바꾸거나 지우면 돼요.
+#
+# 시간: 매일 한국 시간 새벽 5시 17분 (UTC 20:17). GitHub 예약 실행은 몇 분~수십 분 늦을 수 있어요.
+# 수동 실행: Actions → "하루 한 번 갱신" → Run workflow (이때도 DAILY_SYNC_ENABLED 가 true 여야 함)
+name: 하루 한 번 갱신
+
+on:
+  schedule:
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 실행할 작업 (쉼표로) ontong,requests,recrawl,prune
+        required: false
+        default: ontong,requests,recrawl,prune
+      dry_run:
+        description: Firestore 에 쓰지 않고 결과만 보기
+        type: boolean
+        default: false
+
+concurrency:
+  group: daily-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.DAILY_SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r tool/requirements.txt
+      - name: 서비스 계정 키
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "FIREBASE_SERVICE_ACCOUNT secret 이 없어요"; exit 1; fi
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+      - name: 갱신
+        env:
+          HANGEOLEUM_SYNC_ENABLED: ${{ vars.DAILY_SYNC_ENABLED == 'true' && '1' || '0' }}
+          ONTONG_API_KEY: ${{ secrets.ONTONG_API_KEY }}
+          ONLY: ${{ inputs.only || 'ontong,requests,recrawl,prune' }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python tool/daily_sync.py --run --key "$RUNNER_TEMP/key.json" --only "$ONLY" $DRY
+      - name: 키 지우기
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.json"
