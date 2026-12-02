@@ -22,7 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _pw = TextEditingController();
   bool _showPw = false;
-  bool _auto = false;
+  bool _auto = true; // 자동 로그인 (이 기기에 저장, 다음 실행 때 로그인 이어 가기)
   bool _busy = false;
   String? _error;
 
@@ -39,7 +39,10 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _busy = true);
     final ok = await state.restoreSession();
     if (!mounted) return;
-    setState(() => _busy = false);
+    setState(() {
+      _busy = false;
+      _auto = state.autoLogin; // 마지막으로 고른 값
+    });
     if (ok) _goHome(state.user.diagnosed);
   }
 
@@ -72,15 +75,17 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     final state = context.read<AppState>();
     if (!state.hasBackend) {
-      // 서버 없이 실행 중 (firebase_options.dart 미설정): 샘플 사용자로 들어갑니다.
-      _enter(UserRole.youth, diagnosed: true);
+      // 서버 없이 실행 중 (Firebase 연결 안 됨): 이 실행에서 가입한 이메일·비밀번호가 맞아야 들어가요.
+      final err = state.signInLocal(_email.text, _pw.text);
+      setState(() => _error = err);
+      if (err == null) _goHome(state.user.diagnosed);
       return;
     }
     setState(() {
       _busy = true;
       _error = null;
     });
-    final err = await state.signIn(_email.text, _pw.text);
+    final err = await state.signIn(_email.text, _pw.text, autoLogin: _auto);
     if (!mounted) return;
     setState(() {
       _busy = false;

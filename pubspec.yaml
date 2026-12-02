@@ -19,6 +19,8 @@ dependencies:
   firebase_core: ^5.0.0
   firebase_auth: ^7.0.0
   cloud_firestore: ^7.0.0
+  # 이 기기에만 저장하는 설정 (자동 로그인) — lib/data/local_prefs.dart
+  shared_preferences: ^2.5.0
   cupertino_icons: ^1.0.8
 
 dev_dependencies:

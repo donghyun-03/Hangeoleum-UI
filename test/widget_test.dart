@@ -266,6 +266,33 @@ void _registerReportTests() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('경험 리포트: 보완할 점 → 맞는 활동 · 바로 기록 · STEP 전체 중에서 고르는 창', (tester) async {
+    // 엑셀 기록 하나만 있으면 협업·소통 같은 역량이 '보완할 점'으로 나와요
+    final state = AppState();
+    for (final r in [...state.records]) {
+      state.removeRecord(r.id);
+    }
+    state.saveRecord(const ActivityRecord(
+      id: 'gap1',
+      step: 1,
+      title: '엑셀 함수 혼자 연습',
+      date: '2026-03-10',
+      raw: '',
+      star: Star(s: '엑셀을 잘 몰랐음', t: '함수 익히기', a: '피벗 정리', r: '시트 하나 완성'),
+    ));
+    await pumpReport(tester, state: state);
+    final gap = find.textContaining('기록이 없어요');
+    expect(gap, findsWidgets);
+    await tester.ensureVisible(gap.first);
+    await tester.tap(gap.first);
+    await tester.pumpAndSettle();
+    // STEP 탭으로 바로 가지 않고 창이 뜸
+    expect(find.textContaining('근거 채우기'), findsOneWidget);
+    expect(find.text('이미 해 본 경험이 있어요 · 바로 기록하기'), findsOneWidget);
+    expect(find.textContaining('STEP '), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('경험 리포트: 기록이 많으면 창 안에서 스크롤 (폰 390×844)', (tester) async {
     final state = AppState();
     for (var i = 0; i < 8; i++) {

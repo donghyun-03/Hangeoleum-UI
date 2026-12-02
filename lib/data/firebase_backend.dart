@@ -3,9 +3,12 @@
 // Firestore 구조 (컬렉션은 대문자·복수, 문서는 소문자·단수 — 수업자료 규칙)
 //   Users/{uid}                        사용자 정보 + profile(진단·준비도·튜토리얼) + home(활동 진행 상황)
 //     Records/{recordId}               활동 기록 (STAR)
+//     Essays/{essayId}                 저장한 자기소개서 (목표 기업·직무, 문항, 근거 활동)
 //     Scraps/{opportunityId}           스크랩 · 지원현황
 //     TeamApplications/{postId}        내가 보낸 팀 신청
 //   TeamPosts/{postId}                 팀원 모집 글 (로그인한 사람 모두 읽기, 글쓴이만 수정)
+//     Applications/{신청자 uid}        들어온 신청 (신청자가 쓰고, 팀장·신청자만 읽음, 팀장은 상태만 바꿈)
+//   PublicProfiles/{uid}               팀원 프로필에 보이는 공개 정보 (로그인한 사람 모두 읽기, 본인만 씀)
 //   Programs/{programId}               기관이 등록한 프로그램 (로그인한 사람 모두 읽기, 등록한 기관만 수정)
 //   JobPostings/{saramin_공고번호}     STEP 4 채용 공고 (크롤러가 씀, 앱은 읽기만)
 //   CompanyCriteria/{회사__직무}       관심기업 공고 기준 (크롤러가 씀, 앱은 읽기만)
@@ -22,6 +25,8 @@ import 'package:flutter/foundation.dart';
 import '../firebase_options.dart';
 import '../models/models.dart';
 import '../models/posting_criteria.dart';
+import '../models/saved_essay.dart';
+import '../models/team_models.dart';
 import 'backend.dart';
 import 'json_codec.dart';
 import 'user_profile_store.dart';
@@ -98,10 +103,34 @@ class FirebaseBackend implements Backend {
   @override
   Future<void> sendPasswordReset(String email) async {
     try {
+      await _auth.setLanguageCode('ko');
       await _auth.sendPasswordResetEmail(email: email);
     } on FirebaseAuthException catch (e) {
       throw BackendAuthException(authErrorMessage(e.code));
     }
+  }
+
+  @override
+  bool get emailVerified => _auth.currentUser?.emailVerified ?? false;
+
+  @override
+  Future<void> sendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null || user.emailVerified) return;
+    try {
+      await _auth.setLanguageCode('ko');
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw BackendAuthException(authErrorMessage(e.code));
+    }
+  }
+
+  @override
+  Future<bool> reloadEmailVerified() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    return _auth.currentUser?.emailVerified ?? false;
   }
 
   // ───────────── 내 데이터
@@ -156,6 +185,18 @@ class FirebaseBackend implements Backend {
   Future<void> deleteRecord(String uid, String recordId) => _mine(uid, 'Records').doc(recordId).delete();
 
   @override
+  Future<List<SavedEssay>> loadEssays(String uid) async {
+    final snap = await _mine(uid, 'Essays').get();
+    return [for (final d in snap.docs) savedEssayFromJson(d.id, _plain(d.data()))];
+  }
+
+  @override
+  Future<void> saveEssay(String uid, SavedEssay essay) => _mine(uid, 'Essays').doc(essay.id).set(savedEssayToJson(essay));
+
+  @override
+  Future<void> deleteEssay(String uid, String essayId) => _mine(uid, 'Essays').doc(essayId).delete();
+
+  @override
   Future<void> saveScrap(String uid, Scrap scrap) =>
       _mine(uid, 'Scraps').doc(scrap.opportunityId).set(scrapToJson(scrap));
 
@@ -182,6 +223,80 @@ class FirebaseBackend implements Backend {
       .collection('TeamPosts')
       .doc(post.id)
       .set({...teamPostToJson(post), 'createdAt': FieldValue.serverTimestamp()});
+
+  // ───────────── 팀 신청 받기
+  CollectionReference<Map<String, dynamic>> _applicants(String postId) =>
+      _db.collection('TeamPosts').doc(postId).collection('Applications');
+
+  @override
+  Future<void> sendApplication(TeamApplicant applicant) => _applicants(applicant.postId)
+      .doc(applicant.applicantId)
+      .set({...teamApplicantToJson(applicant), 'updatedAt': FieldValue.serverTimestamp()});
+
+  @override
+  Future<void> withdrawApplication(String postId, String applicantId) =>
+      _applicants(postId).doc(applicantId).delete();
+
+  @override
+  Future<List<TeamApplicant>> loadApplicants(String postId) async {
+    final snap = await _applicants(postId).get();
+    final list = [for (final d in snap.docs) teamApplicantFromJson(postId, d.id, _plain(d.data()))];
+    list.sort((a, b) => (b.application.appliedAt ?? DateTime(2000)).compareTo(a.application.appliedAt ?? DateTime(2000)));
+    return list;
+  }
+
+  @override
+  Future<Map<String, ApplicationStatus>> loadApplicationStatuses(String uid, List<String> postIds) async {
+    final result = <String, ApplicationStatus>{};
+    // 신청한 글마다 내 신청 문서 하나씩 (읽기 = 신청한 글 수)
+    final docs = await Future.wait([
+      for (final id in postIds)
+        _applicants(id).doc(uid).get().then<DocumentSnapshot<Map<String, dynamic>>?>((d) => d, onError: (_) => null),
+    ]);
+    for (final (i, d) in docs.indexed) {
+      final data = d?.data();
+      if (data == null) continue;
+      result[postIds[i]] = enumByName(ApplicationStatus.values, data['status'], ApplicationStatus.pending);
+    }
+    return result;
+  }
+
+  @override
+  Future<void> decideApplicant(String postId, String applicantId, ApplicationStatus status,
+      {required ApplicationStatus previous}) async {
+    final batch = _db.batch();
+    batch.update(_applicants(postId).doc(applicantId), {
+      'status': status.name,
+      'decidedAt': DateTime.now().toIso8601String(),
+    });
+    final post = _db.collection('TeamPosts').doc(postId);
+    if (status == ApplicationStatus.accepted && previous != ApplicationStatus.accepted) {
+      batch.update(post, {'memberIds': FieldValue.arrayUnion([applicantId]), 'current': FieldValue.increment(1)});
+    } else if (status != ApplicationStatus.accepted && previous == ApplicationStatus.accepted) {
+      batch.update(post, {'memberIds': FieldValue.arrayRemove([applicantId]), 'current': FieldValue.increment(-1)});
+    }
+    await batch.commit();
+  }
+
+  // ───────────── 공개 프로필
+  @override
+  Future<void> savePublicProfile(PublicProfile profile) => _db
+      .collection('PublicProfiles')
+      .doc(profile.id)
+      .set({...publicProfileToJson(profile), 'updatedAt': FieldValue.serverTimestamp()});
+
+  @override
+  Future<List<PublicProfile>> loadPublicProfiles(List<String> uids) async {
+    final ids = uids.where((u) => u.isNotEmpty).toSet().toList();
+    final out = <PublicProfile>[];
+    // whereIn 은 한 번에 30개까지
+    for (var i = 0; i < ids.length; i += 30) {
+      final chunk = ids.sublist(i, i + 30 > ids.length ? ids.length : i + 30);
+      final snap = await _db.collection('PublicProfiles').where(FieldPath.documentId, whereIn: chunk).get();
+      out.addAll([for (final d in snap.docs) publicProfileFromJson(d.id, _plain(d.data()))]);
+    }
+    return out;
+  }
 
   @override
   Future<List<Program>> loadPrograms() async {

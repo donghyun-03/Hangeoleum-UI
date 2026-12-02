@@ -194,6 +194,8 @@ class _AllScreenState extends State<AllScreen> {
                               Text(
                                 '${o.ddayLabel} · ${o.region}',
                                 style: AppText.caption.copyWith(fontSize: 12),
+                                maxLines: 1, // '오늘 마감 · 지역'처럼 길어져도 카드 높이 안에서 한 줄
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),

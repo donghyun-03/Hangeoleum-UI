@@ -4,11 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:hangeoleum/data/backend.dart';
 import 'package:hangeoleum/data/json_codec.dart';
+import 'package:hangeoleum/data/local_prefs.dart';
 import 'package:hangeoleum/data/mock_data.dart';
 import 'package:hangeoleum/data/user_profile_store.dart';
 import 'package:hangeoleum/models/diagnosis_profile.dart';
 import 'package:hangeoleum/models/models.dart';
 import 'package:hangeoleum/models/posting_criteria.dart';
+import 'package:hangeoleum/models/saved_essay.dart';
+import 'package:hangeoleum/models/team_models.dart';
+import 'package:hangeoleum/services/report_ai.dart';
 import 'package:hangeoleum/state/app_state.dart';
 
 /// Firestore 대신 Map 에 JSON 으로 저장하는 가짜 서버
@@ -24,6 +28,11 @@ class FakeBackend implements Backend {
   final criteria = <String, Map<String, dynamic>>{};
   final crawlRequests = <String, Map<String, dynamic>>{};
   YouthPolicyLists youthPolicies = const YouthPolicyLists();
+  final applicants = <String, Map<String, Map<String, dynamic>>>{}; // postId → 신청자 uid → 신청
+  final publicProfiles = <String, Map<String, dynamic>>{};
+  final essays = <String, Map<String, Map<String, dynamic>>>{};
+  final verified = <String>{};
+  int verificationMails = 0;
   String? signedIn;
   int signOutCalls = 0;
 
@@ -53,6 +62,63 @@ class FakeBackend implements Backend {
 
   @override
   Future<void> sendPasswordReset(String email) async {}
+
+  @override
+  bool get emailVerified => verified.contains(signedIn);
+
+  @override
+  Future<void> sendEmailVerification() async => verificationMails++;
+
+  @override
+  Future<bool> reloadEmailVerified() async => emailVerified;
+
+  @override
+  Future<void> sendApplication(TeamApplicant applicant) async {
+    (applicants[applicant.postId] ??= {})[applicant.applicantId] = teamApplicantToJson(applicant);
+  }
+
+  @override
+  Future<void> withdrawApplication(String postId, String applicantId) async {
+    applicants[postId]?.remove(applicantId);
+  }
+
+  @override
+  Future<List<TeamApplicant>> loadApplicants(String postId) async => [
+        for (final e in (applicants[postId] ?? {}).entries) teamApplicantFromJson(postId, e.key, e.value),
+      ];
+
+  @override
+  Future<Map<String, ApplicationStatus>> loadApplicationStatuses(String uid, List<String> postIds) async => {
+        for (final id in postIds)
+          if (applicants[id]?[uid] case final a?)
+            id: enumByName(ApplicationStatus.values, a['status'], ApplicationStatus.pending),
+      };
+
+  @override
+  Future<void> decideApplicant(String postId, String applicantId, ApplicationStatus status,
+      {required ApplicationStatus previous}) async {
+    applicants[postId]![applicantId]!['status'] = status.name;
+    final post = teamPosts[postId]!;
+    final members = asStringList(post['memberIds']);
+    if (status == ApplicationStatus.accepted && previous != ApplicationStatus.accepted) {
+      post['memberIds'] = [...members, applicantId];
+      post['current'] = asInt(post['current']) + 1;
+    } else if (status != ApplicationStatus.accepted && previous == ApplicationStatus.accepted) {
+      post['memberIds'] = [...members..remove(applicantId)];
+      post['current'] = asInt(post['current']) - 1;
+    }
+  }
+
+  @override
+  Future<void> savePublicProfile(PublicProfile profile) async {
+    publicProfiles[profile.id] = publicProfileToJson(profile);
+  }
+
+  @override
+  Future<List<PublicProfile>> loadPublicProfiles(List<String> uids) async => [
+        for (final id in uids)
+          if (publicProfiles[id] case final p?) publicProfileFromJson(id, p),
+      ];
 
   @override
   Future<UserBundle> loadMine(String uid) async {
@@ -110,6 +176,20 @@ class FakeBackend implements Backend {
   @override
   Future<void> deleteTeamApplication(String uid, String postId) async {
     apps[uid]?.remove(postId);
+  }
+
+  @override
+  Future<List<SavedEssay>> loadEssays(String uid) async =>
+      [for (final e in (essays[uid] ?? {}).entries) savedEssayFromJson(e.key, e.value)];
+
+  @override
+  Future<void> saveEssay(String uid, SavedEssay essay) async {
+    (essays[uid] ??= {})[essay.id] = savedEssayToJson(essay);
+  }
+
+  @override
+  Future<void> deleteEssay(String uid, String essayId) async {
+    essays[uid]?.remove(essayId);
   }
 
   @override
@@ -353,6 +433,178 @@ void main() {
     expect(ids, contains('n-step1')); // STEP 1 알림은 그대로
   });
 
+  test('팀 신청 → 팀장이 받은 신청 보고 수락 → 신청자에게 결과 · 팀원 공개 프로필', () async {
+    final server = FakeBackend();
+    // 팀장 가입 → 모집 글
+    final leader = AppState()..backend = server;
+    expect(await leader.signUp(email: 'lead@a.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '팀장')), isNull);
+    const post = TeamPost(
+      id: 'post-1', category: '스터디', title: '엑셀 스터디', desc: '같이 해요', current: 1, max: 2,
+      weeks: 4, perWeek: 1, mode: '온라인', leaderId: 'uid-1', postedAgo: '방금 전',
+    );
+    leader.addTeamPost(post);
+    await settle();
+    leader.logout();
+
+    // 신청자 가입 → 기록 하나 → 그 기록을 함께 보내며 신청
+    final applicant = AppState()..backend = server;
+    expect(await applicant.signUp(email: 'mem@a.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '신청자')), isNull);
+    applicant.saveRecord(mockRecords.first);
+    await settle();
+    expect(applicant.teamPostById('post-1'), isNotNull);
+    expect(applicant.memberById('uid-1')?.name, '팀장', reason: '팀장 공개 프로필');
+    applicant.applyTeam(TeamApplication(
+      postId: 'post-1', role: '상관없어요', availableTime: '주말', message: '열심히 할게요!',
+      sharedRecordIds: [mockRecords.first.id], appliedAt: DateTime(2026, 12, 1),
+    ));
+    await settle();
+    expect(server.applicants['post-1']?.keys, ['uid-2']);
+    expect(asList(server.applicants['post-1']!['uid-2']!['sharedRecords']), hasLength(1));
+    expect(asMap(asList(server.applicants['post-1']!['uid-2']!['sharedRecords']).single).containsKey('raw'), isFalse,
+        reason: '기록 원문은 보내지 않음');
+    applicant.logout();
+
+    // 팀장 다시 로그인 → 새 신청 1건 → 수락
+    expect(await leader.signIn('lead@a.com', '123456'), isNull);
+    expect(leader.pendingApplicantCount('post-1'), 1);
+    final got = leader.applicantsOf('post-1').single;
+    expect(got.applicantName, '신청자');
+    expect(leader.memberById('uid-2')?.name, '신청자');
+    expect(leader.recordsOf('uid-2').single.title, mockRecords.first.title, reason: '함께 보낸 기록만 보임');
+    expect(leader.decideApplicant('post-1', 'uid-2', accept: true), isNull);
+    expect(leader.teamPostById('post-1')!.memberIds, ['uid-2']);
+    expect(leader.teamPostById('post-1')!.current, 2);
+    await settle();
+    expect(server.teamPosts['post-1']!['memberIds'], ['uid-2']);
+    leader.logout();
+
+    // 신청자 다시 로그인 → 참여 확정
+    expect(await applicant.signIn('mem@a.com', '123456'), isNull);
+    expect(applicant.applicationFor('post-1')?.status, ApplicationStatus.accepted);
+    expect(applicant.acceptedTeams.map((p) => p.id), contains('post-1'));
+  });
+
+  test('자동 로그인을 끄고 로그인했으면 다음 실행 때 로그인 화면에 머문다', () async {
+    final server = FakeBackend();
+    final prefs = MemoryLocalPrefs();
+    await server.signUp('c@c.com', '123456');
+    await server.saveUser(blankUser('uid-1', email: 'c@c.com').copyWith(name: '수동'));
+    await server.signOut();
+
+    final first = AppState()
+      ..backend = server
+      ..prefs = prefs;
+    expect(await first.signIn('c@c.com', '123456', autoLogin: false), isNull);
+    await settle();
+    expect(await prefs.getBool(AppState.autoLoginKey), isFalse);
+
+    // 앱을 다시 켬 (Firebase 에는 로그인이 남아 있음)
+    final again = AppState()
+      ..backend = server
+      ..prefs = prefs;
+    expect(await again.restoreSession(), isFalse);
+    expect(again.autoLogin, isFalse);
+    expect(server.signedIn, isNull, reason: '남아 있던 로그인을 지움');
+  });
+
+  test('가입하면 인증 메일을 보내고, 인증하면 안내가 사라진다', () async {
+    final server = FakeBackend();
+    final state = AppState()..backend = server;
+    await state.signUp(email: 'v@v.com', password: '123456', role: UserRole.youth, fill: (u) => u);
+    await settle();
+    expect(server.verificationMails, 1);
+    expect(state.needsEmailVerification, isTrue);
+    expect(await state.sendEmailVerification(), contains('1분'), reason: '바로 또 누르면 안 보냄');
+    server.verified.add('uid-1');
+    expect(await state.checkEmailVerified(), isTrue);
+    expect(state.needsEmailVerification, isFalse);
+  });
+
+  test('AI 경험 리포트는 기록이 바뀔 때만 다시 부르고 서버에 저장한다', () async {
+    final server = FakeBackend();
+    final judge = _FakeReportJudge();
+    final state = AppState()
+      ..backend = server
+      ..reportJudge = judge;
+    await state.signUp(email: 'r@r.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '리포트'));
+    state.saveRecord(mockRecords.first);
+    await state.refreshReport();
+    await state.refreshReport();
+    expect(judge.calls, 1);
+    expect(state.aiReport?.headline, '꾸준함을 갖춘 리포트입니다');
+    expect(state.aiReport?.skills.single.recordIds, [mockRecords.first.id]);
+    await settle();
+    expect(asMap(server.users['uid-1']?['profile'])['report'], isNotNull);
+
+    state.saveRecord(mockRecords[1]);
+    expect(state.aiReport, isNull, reason: '기록이 바뀌면 규칙 리포트로');
+    await state.refreshReport();
+    expect(judge.calls, 2);
+  });
+
+  test('저장한 자기소개서는 목표·문항·근거 활동과 함께 서버에 남는다', () async {
+    final server = FakeBackend();
+    final state = AppState()..backend = server;
+    await state.signUp(email: 'e@e.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '자소서'));
+    final r = mockRecords.first;
+    state.saveRecord(r);
+    state.saveEssay(SavedEssay(
+      id: 'essay-1',
+      createdAt: DateTime(2026, 12, 1),
+      company: '한국전력공사',
+      job: '사무 행정',
+      companyType: '공공기관',
+      question: '지원 동기와 입사 후 하고 싶은 일을 적어 주세요.',
+      questionKey: '지원 동기',
+      limit: 500,
+      title: '[꾸준함으로 증명한 성실성]',
+      body: '저는 …',
+      sources: [EssaySource(recordId: r.id, title: r.title, date: r.date, step: r.step)],
+    ));
+    await settle();
+    expect(server.essays['uid-1']?.keys, ['essay-1']);
+
+    state.logout();
+    expect(state.essays, isEmpty);
+    expect(await state.signIn('e@e.com', '123456'), isNull);
+    final e = state.essays.single;
+    expect(e.targetLabel, '한국전력공사 · 사무 행정');
+    expect(e.questionKey, '지원 동기');
+    expect(e.usedSources.single.title, r.title);
+
+    // 직접 고치기 → 같은 문서에 덮어씀, 지우기
+    state.saveEssay(e.copyWith(body: '고친 글', updatedAt: DateTime(2026, 12, 2)));
+    await settle();
+    expect(server.essays['uid-1']!['essay-1']!['body'], '고친 글');
+    state.deleteEssay('essay-1');
+    await settle();
+    expect(server.essays['uid-1'], isEmpty);
+  });
+
+  test('서버 없이 실행해도 가입한 이메일·비밀번호가 맞아야 로그인된다', () {
+    final state = AppState(); // backend 없음 (메모리 모드)
+    expect(state.signInLocal('nobody@a.com', '123456'), contains('가입된 이메일이 아니에요'));
+    expect(
+      state.signUpLocal(email: 'm@m.com', password: '123', role: UserRole.youth, fill: (u) => u),
+      contains('6자 이상'),
+    );
+    expect(
+      state.signUpLocal(email: 'M@m.com ', password: 'abc123', role: UserRole.youth, fill: (u) => u.copyWith(name: '메모리')),
+      isNull,
+    );
+    expect(state.user.name, '메모리');
+    expect(state.user.diagnosed, isFalse);
+    state.updateUser((u) => u.copyWith(diagnosed: true));
+    expect(state.signUpLocal(email: 'm@m.com', password: 'abc123', role: UserRole.youth, fill: (u) => u), contains('이미 가입된'));
+    state.logout();
+
+    expect(state.signInLocal('m@m.com', 'wrong1'), '이메일 또는 비밀번호가 맞지 않아요.');
+    expect(state.user.name, isNot('메모리'));
+    expect(state.signInLocal('m@m.com', 'abc123'), isNull);
+    expect(state.user.name, '메모리');
+    expect(state.user.diagnosed, isTrue, reason: '로그아웃 전 상태를 이어서');
+  });
+
   test('앱을 다시 켜면 남아 있는 로그인으로 이어서 들어간다 (한 번만)', () async {
     final server = FakeBackend();
     await server.signUp('b@b.com', '123456');
@@ -363,4 +615,26 @@ void main() {
     expect(state.user.name, '자동');
     expect(await state.restoreSession(), isFalse);
   });
+}
+
+class _FakeReportJudge implements ReportJudge {
+  int calls = 0;
+
+  @override
+  Future<AiReport> write(ReportInput input) async {
+    calls++;
+    return AiReport.fromJson({
+      'headline': '꾸준함을 갖춘 ${input.name}입니다',
+      'strength': '기록 ${input.records.length}개에서 꾸준함이 드러나요.',
+      'skills': [
+        {'name': '꾸준함', 'record_ids': [input.records.first.id, '없는-id']},
+      ],
+      'jobs': [
+        {'name': '사무 보조', 'reason': '꾸준한 기록이 맞아요'},
+      ],
+      'gaps': [
+        {'skill': '협업', 'todo': '팀 프로젝트 참여', 'step': 2},
+      ],
+    }, recordIds: input.recordIds);
+  }
 }

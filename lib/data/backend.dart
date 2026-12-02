@@ -5,6 +5,8 @@
 // - 테스트에서는 이 인터페이스를 구현한 가짜(Fake)를 넣어서 서버 없이 저장 흐름을 확인할 수 있습니다.
 import '../models/models.dart';
 import '../models/posting_criteria.dart';
+import '../models/saved_essay.dart';
+import '../models/team_models.dart';
 import 'json_codec.dart';
 import 'user_profile_store.dart';
 
@@ -28,6 +30,15 @@ abstract class Backend {
   Future<void> signOut();
   Future<void> sendPasswordReset(String email);
 
+  /// 지금 로그인한 계정의 이메일 인증 여부 (로그인 안 했으면 false)
+  bool get emailVerified;
+
+  /// 인증 메일 보내기 (한국어 메일)
+  Future<void> sendEmailVerification();
+
+  /// 메일의 링크를 누른 뒤 서버에서 인증 여부를 다시 읽어 옵니다.
+  Future<bool> reloadEmailVerified();
+
   // ───────────── 내 데이터 (Users/{uid} 아래, 본인만 읽고 씀)
   /// 로그인 직후 한 번에 불러옵니다.
   Future<UserBundle> loadMine(String uid);
@@ -39,6 +50,11 @@ abstract class Backend {
   Future<void> saveScrap(String uid, Scrap scrap);
   Future<void> deleteScrap(String uid, String opportunityId);
   Future<void> saveTeamApplication(String uid, TeamApplication application);
+
+  // ───────────── 저장한 자기소개서 (Users/{uid}/Essays/{id})
+  Future<List<SavedEssay>> loadEssays(String uid);
+  Future<void> saveEssay(String uid, SavedEssay essay);
+  Future<void> deleteEssay(String uid, String essayId);
   Future<void> deleteTeamApplication(String uid, String postId);
 
   // ───────────── 같이 보는 데이터 (로그인한 사람 모두 읽기)
@@ -46,6 +62,26 @@ abstract class Backend {
   Future<void> addTeamPost(TeamPost post);
   Future<List<Program>> loadPrograms();
   Future<void> addProgram(String ownerUid, Program program);
+
+  // ───────────── 팀 신청 받기 (TeamPosts/{postId}/Applications/{신청자 uid})
+  /// 신청자가 보냄. 내 신청 목록(Users/{uid}/TeamApplications)과 따로, 팀장이 볼 수 있게 글 아래에도 저장합니다.
+  Future<void> sendApplication(TeamApplicant applicant);
+
+  /// 신청 취소 (신청자)
+  Future<void> withdrawApplication(String postId, String applicantId);
+
+  /// 내 글에 들어온 신청 (팀장만 읽을 수 있음)
+  Future<List<TeamApplicant>> loadApplicants(String postId);
+
+  /// 내가 보낸 신청들에 팀장이 정한 결과 (postId → 상태). 글 아래 신청이 없으면 빠집니다.
+  Future<Map<String, ApplicationStatus>> loadApplicationStatuses(String uid, List<String> postIds);
+
+  /// 팀장이 수락·거절. 수락하면 글의 memberIds·current 도 함께 바꿉니다. (수락을 거절로 바꾸면 되돌림)
+  Future<void> decideApplicant(String postId, String applicantId, ApplicationStatus status, {required ApplicationStatus previous});
+
+  // ───────────── 공개 프로필 (PublicProfiles/{uid}) — 팀원 프로필 화면에서 다른 사람 정보 보기
+  Future<void> savePublicProfile(PublicProfile profile);
+  Future<List<PublicProfile>> loadPublicProfiles(List<String> uids);
 
   // ───────────── 크롤링 데이터 (크롤러 tool/upload_to_firestore.py 가 쓰고, 앱은 읽기만)
   /// STEP 4 채용 공고 (Firestore JobPostings). 마감 지난 공고는 빼고 돌려줍니다.

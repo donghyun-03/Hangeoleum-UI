@@ -83,7 +83,10 @@ flutter run -d chrome
 | `Users/{uid}/Records/{id}` | 활동 기록 (원문 + STAR + 첨부 목록) | 본인만 |
 | `Users/{uid}/Scraps/{공고id}` | 스크랩 · 지원현황(단계·메모) | 본인만 |
 | `Users/{uid}/TeamApplications/{글id}` | 내가 보낸 팀 신청 | 본인만 |
+| `Users/{uid}/Essays/{id}` | 저장한 자기소개서 (목표 기업·직무·회사 유형, 문항·글자 수, 글, 근거 활동 제목·날짜) | 본인만 |
 | `TeamPosts/{id}` | 팀원 모집 글 | 로그인한 사람 모두 읽기, 글쓴이만 수정 |
+| `TeamPosts/{id}/Applications/{신청자uid}` | 들어온 팀 신청 (역할·시간·한마디·함께 보낸 기록 STAR, 상태) | 신청자가 씀, 팀장·신청자만 읽음, 팀장은 상태만 바꿈 |
+| `PublicProfiles/{uid}` | 팀원 프로필에 보이는 공개 정보 (이름·소개·관심 분야·단계·완료 미션) | 로그인한 사람 모두 읽기, 본인만 씀 |
 | `Programs/{id}` | 활동기관이 등록한 프로그램 | 로그인한 사람 모두 읽기, 등록한 기관만 수정 |
 | `JobPostings/{saramin_공고번호}` | STEP 4 채용 공고 (사람인 크롤링) | 로그인한 사람 읽기만, 크롤러만 씀 |
 | `CompanyCriteria/{회사__직무}` | 관심기업 공고 기준 (학력·학점·어학·자격증·기술·포트폴리오/협업 비율) | 로그인한 사람 읽기만, 크롤러만 씀 |
@@ -186,8 +189,34 @@ AppState 액션 안에서 `_push((b, uid) => b.저장함수(uid, 값))` 한 줄�
 | Cloud Storage | Spark 에선 불가, Blaze 가입 필요 (미국 리전 5GB 무료) | ⏳ 기록 첨부파일 업로드 — 지금은 파일 이름·경로만 저장 |
 | Cloud Functions | Blaze 필수 | ⏳ BAZE(AI) 호출을 앱에서 서버로 옮기기 (키 숨기기) |
 
+## 8. 팀 신청 · 공개 프로필 · 자동 로그인 · 이메일 인증
+
+| 기능 | 어떻게 | 코드 |
+| --- | --- | --- |
+| 팀 신청 수락/거절 | 신청하면 `Users/{uid}/TeamApplications`(내 목록)와 `TeamPosts/{글}/Applications/{uid}`(팀장용)에 같이 저장. 팀장은 내 모집 글 화면에서 수락·거절, 수락하면 글의 `memberIds`·`current` 도 바뀜. 신청자는 로그인할 때 결과를 받아 '참여 확정'이 됨 | `AppState.applyTeam / loadApplicants / decideApplicant`, `team_apply_screen.dart` |
+| 함께 보낸 기록 | 신청할 때 고른 기록만 제목·STAR 요약으로 신청 문서에 넣음 (원문·첨부 X). 팀장만 볼 수 있음 | `sharedRecordToJson` |
+| 공개 프로필 | 내 정보·미션·기록 수가 바뀌면 `PublicProfiles/{uid}` 에 씀 (바뀐 게 없으면 안 씀). 팀 글의 팀장·팀원·신청자 중 샘플이 아닌 사람은 여기서 읽음 | `AppState._pushPublicProfile / memberById` |
+| 자동 로그인 | 체크하면 다음 실행 때 로그인을 이어 감. 끄고 로그인하면 다음 실행 때 남은 로그인을 지우고 로그인 화면. 값은 이 기기에만 저장 (`shared_preferences`) | `lib/data/local_prefs.dart`, `AppState.restoreSession` |
+| 이메일 인증 | 가입하면 한국어 인증 메일 발송. 인증 전이면 내 정보 화면 위에 '다시 보내기 / 인증했어요' 카드. 인증 안 해도 앱은 다 쓸 수 있음 | `EmailVerifyCard`, `AppState.sendEmailVerification / checkEmailVerified` |
+
+규칙이 바뀌었으니 **`firestore.rules` 를 콘솔 규칙 탭에 다시 붙여 넣고 게시**해야 팀 신청·공개 프로필이 저장돼요.
+
+## 9. AI 키 넣고 실행
+
+```powershell
+copy env\llm.example.json env\llm.json     # 처음 한 번. env/llm.json 에 BAZE 키·모델 이름 넣기 (깃에 안 올라감)
+flutter run -d chrome --dart-define-from-file=env/llm.json
+```
+
+| AI 기능 | 언제 부르나 | 토큰 아끼기 |
+| --- | --- | --- |
+| STAR 정리 | 기록 쓸 때 | 결과는 기록에 저장 |
+| 준비도 + 홈 추천 활동 | 홈이 보일 때 | 재료가 같으면 안 부름, 결과는 `profile.readiness` 에 저장 |
+| 자기소개서 | 자기소개서 화면에서 버튼 누를 때 | 마음에 드는 글은 '저장' → `Users/{uid}/Essays` (다시 부를 필요 없음) |
+| 경험 리포트 (강점·추천 직무·보완할 점) | 경험 리포트 화면 열 때 | 기록이 같으면 안 부름, 결과는 `profile.report` 에 저장 |
+
+키 없이 실행하면 모두 규칙(예시)으로 동작해요. 이렇게 넣은 키는 앱 안에 들어가니(웹은 JS 파일) 시연·개발용으로만 쓰고,
+배포할 때는 Cloud Functions(Blaze) 같은 서버에서 부르도록 옮겨야 해요.
+
 그 밖에 남은 일
-- 팀장이 받은 신청을 보고 수락하는 화면 → `TeamPosts/{id}/Applications` 추가 + 규칙
-- 다른 팀원 프로필 보기 → 공개용 `PublicProfiles/{uid}` 컬렉션 (지금은 샘플 팀원만 보임)
-- 로그인 화면의 '자동 로그인' 체크박스는 아직 연결 안 됨 (Firebase 는 기본으로 로그인을 유지)
-- 이메일 인증 메일 발송 (`sendEmailVerification`) — 필요하면 가입 직후에 추가
+- 모집 글 수정·마감, 팀장이 신청을 받았을 때 푸시 알림 (지금은 STEP 2 카드에 '새 신청 n' 배지)

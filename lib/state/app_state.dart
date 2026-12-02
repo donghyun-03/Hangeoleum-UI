@@ -9,21 +9,26 @@
 //   화면은 지금처럼 동기 액션만 부르면 됩니다. 저장은 뒤에서 하고, 실패하면 콘솔에 [서버 저장 실패] 가 찍힙니다.
 //   개발용 미리보기 버튼(loginAs)으로 들어오면 서버에 저장하지 않습니다.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../data/backend.dart';
 import '../data/diagnosis_data.dart';
 import '../data/json_codec.dart';
+import '../data/local_prefs.dart';
 import '../data/mock_data.dart';
 import '../models/models.dart';
 import '../models/diagnosis_profile.dart';
 import '../models/posting_criteria.dart';
+import '../models/saved_essay.dart';
+import '../models/team_models.dart';
 import '../data/user_profile_store.dart';
 import '../services/llm_client.dart';
 import '../services/readiness_ai.dart';
 import '../services/readiness_service.dart';
 import '../services/recommend_ai.dart';
+import '../services/report_ai.dart';
 import '../data/home_recommendation_data.dart';
 
 class AppState extends ChangeNotifier {
@@ -60,17 +65,75 @@ class AppState extends ChangeNotifier {
   void _pushUser() {
     final u = _user;
     _push((b, _) => b.saveUser(u));
+    _pushPublicProfile();
   }
 
   void _pushHome() {
     final home = _homeSnapshot();
     _push((b, uid) => b.saveHome(uid, home));
+    _pushPublicProfile();
+  }
+
+  // ── 자동 로그인 (이 기기에만 저장: data/local_prefs.dart)
+  /// 기기 저장소. main.dart 에서 SharedLocalPrefs 를 넣고, 테스트는 메모리 그대로 씁니다.
+  LocalPrefs prefs = MemoryLocalPrefs();
+  static const autoLoginKey = 'autoLogin';
+
+  /// 앱을 다시 켤 때 로그인을 이어 갈지. 저장된 값이 없으면 true (Firebase 기본 동작과 같음)
+  bool _autoLogin = true;
+  bool get autoLogin => _autoLogin;
+
+  // ── 이메일 인증
+  /// 미리보기·메모리 모드에서는 인증 안내를 띄우지 않도록 기본값 true
+  bool _emailVerified = true;
+  bool get emailVerified => _emailVerified;
+
+  /// 서버 계정인데 아직 메일 인증을 안 했는지 (내 정보 화면 안내)
+  bool get needsEmailVerification => signedInToServer && !_emailVerified && !isInstitution;
+  DateTime? _verificationSentAt;
+
+  /// 인증 메일 (다시) 보내기. 1분 안에 또 누르면 보내지 않아요. 성공하면 null
+  Future<String?> sendEmailVerification() async {
+    final b = backend;
+    if (b == null || _uid == null) return '서버에 로그인한 계정만 인증할 수 있어요.';
+    final last = _verificationSentAt;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 1)) {
+      return '방금 보냈어요. 1분 뒤에 다시 보낼 수 있어요.';
+    }
+    try {
+      await b.sendEmailVerification();
+      _verificationSentAt = DateTime.now();
+      return null;
+    } on BackendAuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      debugPrint('[인증 메일 실패] $e');
+      return '메일을 보내지 못했어요. 잠시 후 다시 해 주세요.';
+    }
+  }
+
+  /// 메일의 링크를 누른 뒤 "인증했어요" → 서버에서 다시 확인
+  Future<bool> checkEmailVerified() async {
+    final b = backend;
+    if (b == null || _uid == null) return _emailVerified;
+    try {
+      _emailVerified = await b.reloadEmailVerified();
+    } catch (e) {
+      debugPrint('[인증 확인 실패] $e');
+    }
+    notifyListeners();
+    return _emailVerified;
   }
 
   /// 이메일 로그인. 성공하면 null, 실패하면 화면에 띄울 문장.
-  Future<String?> signIn(String email, String password) async {
+  /// [autoLogin] 을 주면 이 기기에 저장해서 다음 실행 때 로그인을 이어 갈지 정합니다.
+  Future<String?> signIn(String email, String password, {bool? autoLogin}) async {
     final b = backend;
     if (b == null) return '서버가 연결되어 있지 않아요. (firebase_options.dart 확인)';
+    if (autoLogin != null) {
+      _autoLogin = autoLogin;
+      unawaited(prefs.setBool(autoLoginKey, autoLogin).catchError((Object e) => debugPrint('[설정 저장 실패] $e')));
+    }
     try {
       final uid = await b.signIn(email.trim(), password);
       await _enterServer(uid, email: email.trim());
@@ -100,7 +163,12 @@ class AppState extends ChangeNotifier {
       _user = fill(blankUser(uid, email: email.trim(), role: role));
       profileStore = MemoryUserProfileStore();
       await b.saveUser(_user);
+      // 가입하자마자 인증 메일 (실패해도 가입은 끝난 것. 내 정보 화면에서 다시 보낼 수 있어요)
+      _emailVerified = false;
+      unawaited(sendEmailVerification());
       await _loadShared();
+      await _loadTeamSide();
+      _pushPublicProfile();
       notifyListeners();
       return null;
     } on BackendAuthException catch (e) {
@@ -115,8 +183,19 @@ class AppState extends ChangeNotifier {
   Future<bool> restoreSession() async {
     if (_restoreTried) return false;
     _restoreTried = true;
-    final uid = backend?.currentUid;
-    if (uid == null) return false;
+    try {
+      _autoLogin = await prefs.getBool(autoLoginKey) ?? true;
+    } catch (_) {
+      // 설정을 못 읽으면 기본값(true)
+    }
+    final b = backend;
+    final uid = b?.currentUid;
+    if (b == null || uid == null) return false;
+    if (!_autoLogin) {
+      // 자동 로그인을 끄고 로그인했던 기기: 남아 있는 로그인을 지우고 로그인 화면에 머뭅니다.
+      await b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e'));
+      return false;
+    }
     try {
       await _enterServer(uid);
       return true;
@@ -159,10 +238,20 @@ class AppState extends ChangeNotifier {
     _applyHome(mine.home);
     // 같이 보는 데이터(팀 글·공고·관심기업 기준)를 먼저 받아야 준비도가 공고 기준으로 계산돼요.
     await _loadShared();
+    await _loadTeamSide();
+    try {
+      _essays
+        ..clear()
+        ..addAll(await b.loadEssays(uid));
+    } catch (e) {
+      debugPrint('[자기소개서 불러오기 실패] $e');
+    }
+    _emailVerified = b.emailVerified;
     // 진단 답·준비도·튜토리얼은 기존 저장소(profileStore)에 넣어 두고 _loadProfile 로 읽습니다.
     profileStore = MemoryUserProfileStore();
     if (mine.profile != null) profileStore.save(uid, mine.profile!);
     _loadProfile();
+    _pushPublicProfile(); // 예전에 가입해서 공개 프로필이 없는 계정도 만들어 둠
     await _refreshCrawlStatus();
     notifyListeners();
   }
@@ -353,6 +442,9 @@ class AppState extends ChangeNotifier {
     _aiRecsSignature = null;
     _failedRecsSignature = null;
     _stageAskSnoozedAt = null;
+    _aiReport = null;
+    _aiReportSignature = null;
+    _failedReportSignature = null;
   }
 
   /// 내 데이터 비우기 (서버 계정으로 들어갈 때 샘플 데이터 대신)
@@ -360,6 +452,10 @@ class AppState extends ChangeNotifier {
     _records.clear();
     _scraps.clear();
     _applications.clear();
+    _applicants.clear();
+    _publicProfiles.clear();
+    _publicSignature = null;
+    _essays.clear();
     _applyHome(HomeProgress.empty);
   }
 
@@ -372,6 +468,11 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(mockScraps);
     _applications.clear();
+    _applicants.clear();
+    _publicProfiles.clear();
+    _publicSignature = null;
+    _essays.clear();
+    _emailVerified = true;
     _missions
       ..clear()
       ..addAll(mockMissions);
@@ -448,7 +549,63 @@ class AppState extends ChangeNotifier {
 
 
   /// 개발용 미리보기 로그인 (샘플 사용자, 서버에 저장하지 않음). 실제 로그인은 [signIn]
+  // ── 서버 없이 실행할 때(메모리 모드)의 이메일 계정
+  // firebase_options.dart 가 없거나 Firebase 연결에 실패하면 backend 가 null 이에요.
+  // 그때도 가입한 이메일·비밀번호가 맞아야 로그인되게, 이 실행 동안만 계정을 기억합니다. (앱을 끄면 사라짐)
+  final Map<String, ({String password, AppUser user})> _localAccounts = {};
+  String? _localEmail;
+  int _localSeq = 0;
+
+  static String _emailKey(String email) => email.trim().toLowerCase();
+
+  /// 메모리 모드 회원가입. 성공하면 null, 실패하면 화면에 띄울 문장
+  String? signUpLocal({
+    required String email,
+    required String password,
+    required UserRole role,
+    required AppUser Function(AppUser u) fill,
+  }) {
+    final key = _emailKey(email);
+    if (_localAccounts.containsKey(key)) return '이미 가입된 이메일이에요.';
+    if (password.length < 6) return '비밀번호는 6자 이상으로 정해 주세요.';
+    _saveProfile();
+    _saveLocalAccount();
+    _resetSession(); // 진단·AI 결과는 계정마다 따로
+    _user = fill(blankUser('local-${++_localSeq}', email: email.trim(), role: role));
+    _localAccounts[key] = (password: password, user: _user);
+    _localEmail = key;
+    _loadProfile();
+    notifyListeners();
+    return null;
+  }
+
+  /// 메모리 모드 로그인. 가입한 이메일이고 비밀번호가 맞아야 들어가요. 성공하면 null
+  String? signInLocal(String email, String password) {
+    final key = _emailKey(email);
+    final account = _localAccounts[key];
+    if (account == null) return '가입된 이메일이 아니에요. 회원가입을 먼저 해 주세요.';
+    if (account.password != password) return '이메일 또는 비밀번호가 맞지 않아요.';
+    _saveProfile();
+    _saveLocalAccount();
+    _resetSession(); // 진단·AI 결과는 계정마다 따로
+    _user = account.user;
+    _localEmail = key;
+    _loadProfile();
+    notifyListeners();
+    return null;
+  }
+
+  /// 지금 들어와 있는 메모리 계정의 정보(진단 여부·이름 등)를 계정에 남겨 둬요. (다시 로그인할 때 이어서)
+  void _saveLocalAccount() {
+    final key = _localEmail;
+    final account = key == null ? null : _localAccounts[key];
+    if (key == null || account == null) return;
+    _localAccounts[key] = (password: account.password, user: _user);
+  }
+
   void loginAs(UserRole role, {bool diagnosed = true}) {
+    _saveLocalAccount();
+    _localEmail = null;
     _user = _user.copyWith(
       role: role,
       diagnosed: diagnosed,
@@ -465,6 +622,8 @@ class AppState extends ChangeNotifier {
 
   void logout() {
     _saveProfile();
+    _saveLocalAccount();
+    _localEmail = null;
     final b = backend;
     if (_uid != null && b != null) {
       unawaited(b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e')));
@@ -480,6 +639,9 @@ class AppState extends ChangeNotifier {
     _likes.clear();
     _aiRecs = null;
     _aiRecsSignature = null;
+    _aiReport = null;
+    _aiReportSignature = null;
+    _failedReportSignature = null;
     notifyListeners();
   }
   // ───────────────────────── 미션 (STEP 1, 미션 수정)
@@ -597,12 +759,54 @@ class AppState extends ChangeNotifier {
     _records.removeWhere((x) => x.id == r.id);
     _records.insert(0, r);
     _push((b, uid) => b.saveRecord(uid, r));
+    _pushPublicProfile();
     notifyListeners();
   }
 
   void removeRecord(String id) {
     _records.removeWhere((x) => x.id == id);
     _push((b, uid) => b.deleteRecord(uid, id));
+    _pushPublicProfile();
+    notifyListeners();
+  }
+
+  ActivityRecord? recordById(String id) {
+    for (final r in _records) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  // ───────────────────────── 저장한 자기소개서 (서버: Users/{uid}/Essays)
+  // 미리보기(메모리) 모드에서는 앱을 끄면 사라져요.
+  final List<SavedEssay> _essays = [];
+
+  /// 최근에 저장(또는 고친) 순
+  List<SavedEssay> get essays =>
+      [..._essays]..sort((a, b) => (b.updatedAt ?? b.createdAt).compareTo(a.updatedAt ?? a.createdAt));
+
+  SavedEssay? essayById(String id) {
+    for (final e in _essays) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
+  /// 새로 저장하거나(같은 id 면) 고친 내용으로 바꿉니다.
+  void saveEssay(SavedEssay e) {
+    final i = _essays.indexWhere((x) => x.id == e.id);
+    if (i >= 0) {
+      _essays[i] = e;
+    } else {
+      _essays.add(e);
+    }
+    _push((b, uid) => b.saveEssay(uid, e));
+    notifyListeners();
+  }
+
+  void deleteEssay(String id) {
+    _essays.removeWhere((e) => e.id == id);
+    _push((b, uid) => b.deleteEssay(uid, id));
     notifyListeners();
   }
 
@@ -698,39 +902,82 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// 팀원 정보. 내 id 면 현재 사용자 정보로 만들어서 돌려줌
+  /// 팀원 정보. 내 id 면 현재 사용자 정보, 샘플 팀원이면 샘플, 그 밖에는 서버 공개 프로필(PublicProfiles)
   TeamMember? memberById(String id) {
-    if (id == _user.id) {
-      return TeamMember(
-        id: _user.id,
-        name: _user.name,
-        intro: '',
-        interests: _user.interests,
-        step: _user.currentStep,
-        missionsDone: _missions.where((m) => m.status == MissionStatus.done).length,
-        records: _records.length,
-      );
-    }
-    return findMember(id);
+    if (id == _user.id) return _myPublicProfile().toMember();
+    return findMember(id) ?? _publicProfiles[id]?.toMember();
   }
 
   /// 팀원의 완료한 미션 (내 id 면 내 데이터)
   List<DoneMission> doneMissionsOf(String memberId) {
-    if (memberId == _user.id) {
-      return [
-        for (final m in _missions.where((m) => m.status == MissionStatus.done))
-          DoneMission(step: 1, title: m.title, category: m.category, minutes: m.minutes, doneAt: m.due ?? DateTime.now()),
-      ];
-    }
+    if (memberId == _user.id) return _myDoneMissions();
     final m = findMember(memberId);
-    return m == null ? const [] : mockDoneMissionsOf(m);
+    if (m != null) return mockDoneMissionsOf(m);
+    return _publicProfiles[memberId]?.doneMissions ?? const [];
   }
 
-  /// 팀원의 활동 기록 (내 id 면 내 기록)
+  /// 팀원의 활동 기록 (내 id 면 내 기록). 다른 실제 사용자는 나에게 팀 신청하며 함께 보낸 기록만 보여요.
   List<ActivityRecord> recordsOf(String memberId) {
     if (memberId == _user.id) return records;
     final m = findMember(memberId);
-    return m == null ? const [] : mockRecordsOf(m);
+    if (m != null) return mockRecordsOf(m);
+    return [
+      for (final list in _applicants.values)
+        for (final a in list)
+          if (a.applicantId == memberId) ...a.sharedRecords,
+    ];
+  }
+
+  List<DoneMission> _myDoneMissions() => [
+        for (final m in _missions.where((m) => m.status == MissionStatus.done))
+          DoneMission(step: 1, title: m.title, category: m.category, minutes: m.minutes, doneAt: m.due ?? DateTime.now()),
+      ];
+
+  // ── 공개 프로필 (PublicProfiles/{uid}) — 다른 사람의 팀원 프로필 화면에 보이는 내 정보
+  final Map<String, PublicProfile> _publicProfiles = {};
+  String? _publicSignature;
+
+  PublicProfile _myPublicProfile() {
+    final done = _myDoneMissions();
+    return PublicProfile(
+      id: _user.id,
+      name: _user.name,
+      intro: _user.intro,
+      interests: _user.interests,
+      step: _user.currentStep,
+      missionsDone: done.length,
+      records: _records.length,
+      doneMissions: done.length > 20 ? done.sublist(done.length - 20) : done,
+    );
+  }
+
+  /// 내 공개 정보가 바뀌었을 때만 서버에 씁니다. (Firestore 쓰기 아끼기)
+  void _pushPublicProfile() {
+    if (_uid == null || isInstitution) return;
+    final p = _myPublicProfile();
+    final sig = jsonEncode(publicProfileToJson(p)..remove('doneMissions')..['m'] = [for (final m in p.doneMissions) m.title]);
+    if (sig == _publicSignature) return;
+    _publicSignature = sig;
+    _push((b, _) => b.savePublicProfile(p));
+  }
+
+  /// 화면에 보이는 사람들 중 샘플이 아닌 실제 사용자의 공개 프로필을 받아 둡니다.
+  Future<void> _loadPublicProfiles() async {
+    final b = backend;
+    if (b == null || _uid == null) return;
+    final ids = <String>{
+      for (final p in _teamPosts) ...[p.leaderId, ...p.memberIds],
+      for (final list in _applicants.values)
+        for (final a in list) a.applicantId,
+    }..removeWhere((id) => id.isEmpty || id == _user.id || findMember(id) != null || _publicProfiles.containsKey(id));
+    if (ids.isEmpty) return;
+    try {
+      for (final p in await b.loadPublicProfiles(ids.toList())) {
+        _publicProfiles[p.id] = p;
+      }
+    } catch (e) {
+      debugPrint('[공개 프로필 불러오기 실패] $e');
+    }
   }
 
   /// 내가 쓴 모집 글인지
@@ -753,19 +1000,139 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// 팀 신청 (서버에는 Users/{uid}/TeamApplications 에 저장)
-  /// TODO(서버): 팀장이 신청을 보고 수락하는 화면이 생기면 TeamPosts/{postId}/Applications 에도 저장
+  /// 팀 신청. 서버에는 내 신청 목록(Users/{uid}/TeamApplications)과,
+  /// 팀장이 볼 수 있게 글 아래(TeamPosts/{postId}/Applications/{uid})에 함께 저장합니다.
+  /// 이미 수락·거절된 신청을 고치면 상태는 그대로 두고 내 목록만 고쳐요. (팀장 결정은 바꿀 수 없음)
   void applyTeam(TeamApplication a) {
+    final prevStatus = applicationFor(a.postId)?.status ?? ApplicationStatus.pending;
+    final decided = prevStatus != ApplicationStatus.pending;
+    final next = decided ? a.withStatus(prevStatus) : a;
     _applications.removeWhere((x) => x.postId == a.postId);
-    _applications.add(a);
-    _push((b, uid) => b.saveTeamApplication(uid, a));
+    _applications.add(next);
+    _push((b, uid) => b.saveTeamApplication(uid, next));
+    if (!decided) {
+      final shared = {...next.sharedRecordIds};
+      final applicant = TeamApplicant(
+        applicantId: _user.id,
+        applicantName: _user.name,
+        application: next,
+        sharedRecords: [for (final r in _records) if (shared.contains(r.id)) r],
+      );
+      _push((b, _) => b.sendApplication(applicant));
+    }
     notifyListeners();
   }
 
   void cancelTeamApplication(String postId) {
     _applications.removeWhere((x) => x.postId == postId);
     _push((b, uid) => b.deleteTeamApplication(uid, postId));
+    _push((b, uid) => b.withdrawApplication(postId, uid));
     notifyListeners();
+  }
+
+  // ── 팀장: 내 글에 들어온 신청 (TeamPosts/{postId}/Applications)
+  final Map<String, List<TeamApplicant>> _applicants = {};
+  final Set<String> _applicantsLoading = {};
+
+  /// 내 글에 들어온 신청 (불러오기 전이면 빈 목록)
+  List<TeamApplicant> applicantsOf(String postId) => List.unmodifiable(_applicants[postId] ?? const []);
+  bool applicantsLoading(String postId) => _applicantsLoading.contains(postId);
+
+  /// 아직 수락·거절하지 않은 신청 수 (STEP 2 '내가 쓴 글' 카드 배지)
+  int pendingApplicantCount(String postId) =>
+      (_applicants[postId] ?? const []).where((a) => a.status == ApplicationStatus.pending).length;
+
+  /// 내 글의 신청을 서버에서 다시 받기. 서버에 로그인하지 않았으면 아무것도 안 해요.
+  Future<void> loadApplicants(String postId) async {
+    final b = backend;
+    final post = teamPostById(postId);
+    if (b == null || _uid == null || post == null || !isMyPost(post) || _applicantsLoading.contains(postId)) return;
+    _applicantsLoading.add(postId);
+    notifyListeners();
+    try {
+      _applicants[postId] = await b.loadApplicants(postId);
+      await _loadPublicProfiles();
+    } catch (e) {
+      debugPrint('[팀 신청 불러오기 실패] $e');
+    } finally {
+      _applicantsLoading.remove(postId);
+      notifyListeners();
+    }
+  }
+
+  /// 팀장이 수락(accept: true)·거절. 수락하면 팀원 목록과 인원에 바로 반영돼요.
+  /// 모집 인원이 다 찼으면 수락하지 않고 메시지를 돌려줍니다.
+  String? decideApplicant(String postId, String applicantId, {required bool accept}) {
+    final list = _applicants[postId];
+    final i = list?.indexWhere((a) => a.applicantId == applicantId) ?? -1;
+    final post = teamPostById(postId);
+    if (list == null || i < 0 || post == null) return '신청을 찾을 수 없어요.';
+    final previous = list[i].status;
+    final status = accept ? ApplicationStatus.accepted : ApplicationStatus.rejected;
+    if (previous == status) return null;
+    if (accept && post.isFull) return '모집 인원이 다 찼어요.';
+    list[i] = list[i].withStatus(status, at: DateTime.now());
+
+    // 글의 팀원·인원도 화면에서 바로 바꿔 둡니다 (서버는 decideApplicant 가 함께 바꿈)
+    final members = [...post.memberIds];
+    var current = post.current;
+    if (accept && !members.contains(applicantId)) {
+      members.add(applicantId);
+      current++;
+    } else if (!accept && previous == ApplicationStatus.accepted) {
+      members.remove(applicantId);
+      current--;
+    }
+    final pi = _teamPosts.indexWhere((p) => p.id == postId);
+    if (pi >= 0) _teamPosts[pi] = _withMembers(post, members, current);
+
+    _push((b, _) => b.decideApplicant(postId, applicantId, status, previous: previous));
+    notifyListeners();
+    return null;
+  }
+
+  TeamPost _withMembers(TeamPost p, List<String> memberIds, int current) => TeamPost(
+        id: p.id,
+        category: p.category,
+        title: p.title,
+        desc: p.desc,
+        current: current,
+        max: p.max,
+        weeks: p.weeks,
+        perWeek: p.perWeek,
+        mode: p.mode,
+        leaderId: p.leaderId,
+        postedAgo: p.postedAgo,
+        memberIds: memberIds,
+        description: p.description,
+        wantedRoles: p.wantedRoles,
+        deadline: p.deadline,
+        contactLink: p.contactLink,
+      );
+
+  /// 로그인 직후: 내가 보낸 신청의 결과, 내 글에 들어온 신청, 화면에 보일 사람들의 공개 프로필
+  Future<void> _loadTeamSide() async {
+    final b = backend;
+    final uid = _uid;
+    if (b == null || uid == null) return;
+    try {
+      final statuses = await b.loadApplicationStatuses(uid, [for (final a in _applications) a.postId]);
+      for (final (i, a) in _applications.indexed.toList()) {
+        final s = statuses[a.postId];
+        if (s != null && s != a.status) _applications[i] = a.withStatus(s);
+      }
+    } catch (e) {
+      debugPrint('[팀 신청 결과 불러오기 실패] $e');
+    }
+    _applicants.clear();
+    for (final p in _teamPosts.where((p) => p.leaderId == uid)) {
+      try {
+        _applicants[p.id] = await b.loadApplicants(p.id);
+      } catch (e) {
+        debugPrint('[팀 신청 불러오기 실패] $e');
+      }
+    }
+    await _loadPublicProfiles();
   }
 
   // ───────────────────────── 기관 프로그램 등록
@@ -1158,6 +1525,8 @@ class AppState extends ChangeNotifier {
       tutorialClosed: _tutorialClosed,
       tutorialSkipped: {..._tutorialSkipped},
       likes: [..._likes],
+      reportJson: _aiReport?.toJson(),
+      reportSignature: _aiReportSignature,
     );
     profileStore.save(_user.id, p);
     _push((b, uid) => b.saveProfile(uid, p));
@@ -1179,6 +1548,61 @@ class AppState extends ChangeNotifier {
       final rule = _readinessInput.ruleResult();
       _aiReadiness = ReadinessResult.fromJson(j, target: rule.target, stage: rule.stage, eligibility: rule.eligibility);
       _aiSignature = p.readinessSignature;
+    }
+    final rj = p.reportJson;
+    if (rj != null) {
+      try {
+        _aiReport = AiReport.fromJson(rj, recordIds: {for (final r in _records) r.id});
+        _aiReportSignature = p.reportSignature;
+      } catch (_) {
+        // 저장한 리포트가 깨졌으면 다음에 다시 받음
+      }
+    }
+  }
+
+  // ───────────────────────── AI 경험 리포트 (활동 기록 → 강점 · 추천 직무 · 보완할 점)
+  /// AI 리포트 작성기. 키 없이 실행하면 null → 화면은 규칙 리포트를 씁니다.
+  ReportJudge? reportJudge = hasLlmKey ? BazeReportJudge() : null;
+
+  AiReport? _aiReport;
+  String? _aiReportSignature;
+  String? _failedReportSignature;
+  bool _reportLoading = false;
+  bool get reportLoading => _reportLoading;
+
+  ReportInput get _reportInput {
+    final d = effectiveDiagnosis;
+    return ReportInput(
+      name: _user.name,
+      interests: _user.interests,
+      goal: [?d.targetCompanyName, ?d.targetJobName].join(' '),
+      records: [..._records]..sort((a, b) => a.date.compareTo(b.date)),
+    );
+  }
+
+  /// 기록이 그대로면 마지막 AI 리포트, 바뀌었거나 AI 가 없으면 null (화면은 규칙 리포트)
+  AiReport? get aiReport => _aiReportSignature == _reportInput.signature ? _aiReport : null;
+
+  /// 경험 리포트 화면이 열릴 때 부릅니다. 재료가 바뀌었을 때만 AI 를 다시 불러요.
+  Future<void> refreshReport({bool force = false}) async {
+    final judge = reportJudge;
+    if (judge == null || _reportLoading || isInstitution || _records.isEmpty) return;
+    final input = _reportInput;
+    final sig = input.signature;
+    if (!force && _aiReportSignature == sig && _aiReport != null) return;
+    if (!force && _failedReportSignature == sig) return; // 같은 재료로 실패했으면 반복 호출하지 않음
+    _reportLoading = true;
+    notifyListeners();
+    try {
+      _aiReport = await judge.write(input);
+      _aiReportSignature = sig;
+      _saveProfile();
+    } catch (e) {
+      debugPrint('[AI 리포트 실패] $e');
+      _failedReportSignature = sig;
+    } finally {
+      _reportLoading = false;
+      notifyListeners();
     }
   }
 }

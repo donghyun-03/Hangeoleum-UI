@@ -124,6 +124,69 @@ void main() {
     expect(fake.question, '우리 회사에 지원한 이유는?');
     expect(find.text('답을 넣은 글입니다.'), findsOneWidget);
     expect(find.text('이걸 알려 주면 더 좋아져요'), findsNothing);
+
+    // 저장 → 저장됨, 저장한 자기소개서에서 목표·문항·근거 활동 보기
+    expect(state.essays, isEmpty);
+    await _tapText(t, '저장');
+    expect(find.text('저장됨'), findsOneWidget);
+    final saved = state.essays.single;
+    expect(saved.company, '한국전력공사');
+    expect(saved.job, '서비스 기획');
+    expect(saved.question, '우리 회사에 지원한 이유는?');
+    expect(saved.questionKey, isNull, reason: '회사 문항을 직접 넣음');
+    expect([for (final s in saved.sources) s.recordId], [records[1].id, records[0].id]);
+
+    await t.tap(find.byTooltip('저장한 자기소개서'));
+    await t.pumpAndSettle();
+    expect(find.text('한국전력공사 · 서비스 기획'), findsOneWidget);
+    await _tapText(t, '답을 넣은 글입니다.');
+    expect(find.text('어디에 낸 글인가요'), findsOneWidget);
+    expect(find.text('한국전력공사'), findsOneWidget);
+    expect(find.text('우리 회사에 지원한 이유는?'), findsOneWidget);
+    await t.dragUntilVisible(find.text(records[0].title), find.byType(ListView), const Offset(0, -200));
+    await t.pumpAndSettle();
+    expect(find.text(records[1].title), findsOneWidget);
+    expect(find.text(records[0].title), findsOneWidget);
+  });
+
+  testWidgets('AI 자소서: 저장하지 않고 나가려 하면 물어본다', (t) async {
+    essayService = _FakeEssay();
+    final state = AppState();
+    await t.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: state),
+          ChangeNotifierProvider(create: (_) => MainTabs()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EssayScreen())),
+                child: const Text('열기'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tapText(t, '열기');
+    await _tapText(t, '서비스 기획');
+    await _tapText(t, '다음: AI 추천 받기');
+    await _tapText(t, '다음: 문항 고르기 (1개)');
+    await _tapText(t, '자기소개서 쓰기');
+    // 뒤로 → 활동 고르기 → 목표 → 나가기 직전에 확인
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('저장하지 않은 자기소개서가 있어요'), findsOneWidget);
+    await _tapText(t, '저장하고 나가기');
+    expect(find.text('열기'), findsOneWidget);
+    expect(state.essays, hasLength(1));
   });
 
   test('AI 답 읽기: 추천은 3개까지·없는 id 버림, 글자 수 넘으면 한 번 줄여 달라고 함', () async {

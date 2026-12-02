@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'data/backend.dart';
 import 'data/firebase_backend.dart';
+import 'data/local_prefs.dart';
 import 'router/main_tabs.dart';
 import 'router/routes.dart';
 import 'state/app_state.dart';
@@ -27,7 +28,11 @@ class HangeoleumApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppState()..backend = backend),
+        ChangeNotifierProvider(
+          create: (_) => AppState()
+            ..backend = backend
+            ..prefs = SharedLocalPrefs(), // 자동 로그인 설정 (이 기기에 저장)
+        ),
         ChangeNotifierProvider(create: (_) => MainTabs()),
       ],
       child: MaterialApp(
