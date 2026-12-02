@@ -1,10 +1,11 @@
 // 팀 신청 (모집 글 상세) — STEP 2 팀 카드를 누르면 진입
 // 위: 모집 글 요약 → 팀원(팀장 + 팀원, 누르면 프로필) → 프로젝트 소개 → 구하는 팀원
-// 아래: 신청 폼 (내 글이면 신청 대신 안내). 신청하면 true 를 돌려주고 STEP 2 '내가 신청한 글' 탭으로 이동
+// 아래: 신청 폼. 내 글이면 들어온 신청 목록(수락·거절). 신청하면 true 를 돌려주고 STEP 2 '내가 신청한 글' 탭으로 이동
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../models/team_models.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -29,6 +30,15 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // 내 글이면 들어온 신청을 서버에서 새로 받기 (서버에 로그인하지 않았으면 아무것도 안 함)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppState>().loadApplicants(widget.postId);
+    });
+  }
+
+  @override
   void dispose() {
     _message.dispose();
     super.dispose();
@@ -44,7 +54,6 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
     if (_time == null) return _fail('참여 가능한 시간을 골라 주세요.');
     if (_message.text.trim().length < 5) return _fail('팀장에게 한마디를 5자 이상 남겨 주세요.');
 
-    // TODO(API): 신청 전송
     context.read<AppState>().applyTeam(TeamApplication(
           postId: widget.postId,
           role: _role!,
@@ -105,12 +114,8 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
           const SizedBox(height: 8),
           const Divider(),
           if (mine) ...[
-            const SizedBox(height: 16),
-            AppCard(
-              color: AppColors.soft,
-              child: Text('내가 쓴 모집 글이에요. 신청이 들어오면 알림으로 알려 드릴게요.', style: AppText.small.copyWith(fontSize: 13)),
-            ),
-            const TodoBox('신청자 목록 · 수락/거절, 글 수정/마감 기능 (API 정해지면)'),
+            _Applicants(post: post),
+            const TodoBox('글 수정/마감 기능'),
           ] else if (!canApply) ...[
             const SizedBox(height: 16),
             AppCard(color: AppColors.soft, child: Text('모집이 끝난 팀이에요.', style: AppText.small.copyWith(fontSize: 13))),
@@ -294,6 +299,124 @@ class _AppliedBanner extends StatelessWidget {
           ),
         ),
         TextButton(onPressed: onCancel, child: const Text('신청 취소', style: TextStyle(fontSize: 12, color: AppColors.subtle))),
+      ]),
+    );
+  }
+}
+
+/// 내 글에 들어온 신청 (팀장만). 수락하면 팀원 목록·인원에 바로 들어가요.
+class _Applicants extends StatelessWidget {
+  const _Applicants({required this.post});
+  final TeamPost post;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final list = state.applicantsOf(post.id);
+    final pending = list.where((a) => a.status == ApplicationStatus.pending).length;
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionTitle('들어온 신청 ${list.length}', aside: pending > 0 ? '응답 대기 $pending' : null),
+      if (state.applicantsLoading(post.id))
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+        )
+      else if (list.isEmpty)
+        AppCard(
+          color: AppColors.soft,
+          child: Text(
+            state.signedInToServer ? '아직 들어온 신청이 없어요.' : '서버에 로그인하면 들어온 신청을 볼 수 있어요. (미리보기 모드)',
+            style: AppText.small.copyWith(fontSize: 13),
+          ),
+        ),
+      for (final a in list) _ApplicantCard(post: post, applicant: a),
+    ]);
+  }
+}
+
+class _ApplicantCard extends StatelessWidget {
+  const _ApplicantCard({required this.post, required this.applicant});
+  final TeamPost post;
+  final TeamApplicant applicant;
+
+  void _decide(BuildContext context, bool accept) {
+    final err = context.read<AppState>().decideApplicant(post.id, applicant.applicantId, accept: accept);
+    showToast(context, err ?? (accept ? '${applicant.applicantName}님을 팀원으로 받았어요' : '신청을 거절했어요'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = applicant;
+    final app = a.application;
+    final tone = switch (a.status) {
+      ApplicationStatus.accepted => BadgeTone.green,
+      ApplicationStatus.rejected => BadgeTone.gray,
+      ApplicationStatus.pending => BadgeTone.amber,
+    };
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: () => AppNav.toMemberProfile(context, a.applicantId),
+          child: Row(children: [
+            Avatar(name: a.applicantName, size: 34, color: AppColors.dim),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(a.applicantName, style: AppText.bodyBold),
+                Text('${app.role} · ${app.availableTime}', style: AppText.caption.copyWith(fontSize: 11.5)),
+              ]),
+            ),
+            TagBadge(applicationStatusLabel[a.status]!, tone: tone),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        Text(app.message, style: AppText.body.copyWith(fontSize: 13, height: 1.5)),
+        if (a.sharedRecords.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('함께 보낸 활동 기록 ${a.sharedRecords.length}개', style: AppText.caption.copyWith(fontSize: 11.5)),
+          for (final r in a.sharedRecords)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: InkWell(
+                onTap: () => AppNav.toMemberActivity(context, a.applicantId, tab: 1),
+                child: Text('· ${r.title} (STEP ${r.step} · ${r.date})', style: AppText.small.copyWith(fontSize: 12.5)),
+              ),
+            ),
+        ],
+        const SizedBox(height: 10),
+        if (a.status == ApplicationStatus.pending)
+          Row(children: [
+            Expanded(
+              child: AppButton(
+                label: '거절',
+                small: true,
+                variant: ButtonVariant.outline,
+                onPressed: () => _decide(context, false),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: AppButton(
+                label: post.isFull ? '모집 완료' : '수락',
+                small: true,
+                onPressed: post.isFull ? null : () => _decide(context, true),
+              ),
+            ),
+          ])
+        else
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: a.status == ApplicationStatus.rejected && post.isFull ? null : () => _decide(context, a.status == ApplicationStatus.rejected),
+              child: Text(
+                a.status == ApplicationStatus.accepted ? '팀에서 빼기 (거절로 바꾸기)' : '다시 수락하기',
+                style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+              ),
+            ),
+          ),
       ]),
     );
   }

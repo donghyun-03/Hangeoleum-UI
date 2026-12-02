@@ -4,6 +4,8 @@
 //
 // - Users/{uid} 와 그 아래(Records, Scraps, TeamApplications)는 본인만 읽고 씁니다.
 // - TeamPosts, Programs 는 로그인한 사람 모두 읽고, 쓴 사람만 고치거나 지웁니다.
+// - TeamPosts/{글}/Applications/{신청자} 는 신청자가 쓰고, 그 글의 팀장과 신청자만 읽습니다. 팀장은 상태(수락·거절)만 바꿉니다.
+// - PublicProfiles/{uid} 는 로그인한 사람 모두 읽고, 본인만 씁니다. (이메일·연락처·성적·기록 원문은 넣지 않음)
 // - JobPostings, CompanyCriteria 는 로그인한 사람 모두 읽기만, YouthPolicies 는 누구나 읽기만. 쓰기는 서버 스크립트(Admin SDK)만 합니다.
 // - CrawlRequests 는 로그인한 사람이 '공고 기준 요청'을 넣고, 크롤러가 처리합니다.
 // - 그 밖의 경로는 모두 막혀 있습니다. 새 컬렉션을 쓰려면 여기에 규칙을 추가해야 해요.
@@ -32,6 +34,33 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.leaderId == request.auth.uid;
       allow update, delete: if signedIn() && resource.data.leaderId == request.auth.uid;
+
+      function isLeader() {
+        return signedIn() && get(/databases/$(database)/documents/TeamPosts/$(postId)).data.leaderId == request.auth.uid;
+      }
+
+      // 들어온 팀 신청 (문서 id = 신청자 uid)
+      match /Applications/{applicantId} {
+        allow read: if isMe(applicantId) || isLeader();
+        // 신청자: 대기 상태로만 보내고, 대기 중일 때만 고치거나 취소
+        allow create: if isMe(applicantId)
+          && request.resource.data.status == 'pending'
+          && request.resource.data.applicantId == applicantId;
+        allow update: if (isMe(applicantId)
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.applicantId == applicantId)
+          || (isLeader()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
+            && request.resource.data.status in ['pending', 'accepted', 'rejected']);
+        allow delete: if isMe(applicantId);
+      }
+    }
+
+    // 팀원 프로필에 보이는 공개 정보
+    match /PublicProfiles/{uid} {
+      allow read: if signedIn();
+      allow write: if isMe(uid);
     }
 
     // STEP 4 채용 공고 · 관심기업 기준 — 크롤러(tool/upload_to_firestore.py, Admin SDK)만 씀. 앱은 읽기만

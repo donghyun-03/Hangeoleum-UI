@@ -1,6 +1,11 @@
-// AI(BAZE) 에 JSON 답을 받아오는 공통 도우미 — 자기소개서(essay_service)에서 써요.
-// 키는 STAR 와 똑같이 실행할 때만 넣어요:
+// AI(BAZE) 에 JSON 답을 받아오는 공통 도우미
+//   자기소개서(essay_service) · 준비도(readiness_ai) · 홈 추천(recommend_ai) · 경험 리포트(report_ai) 에서 써요.
+//   (STAR 정리 star_service 는 같은 키로 따로 부름)
+// 키는 실행할 때만 넣어요. 매번 치기 귀찮으면 env/llm.example.json 을 env/llm.json 으로 복사해 키를 넣고:
+//   flutter run -d chrome --dart-define-from-file=env/llm.json
+// 또는 예전처럼:
 //   flutter run --dart-define=LLM_KEY=BAZE키 --dart-define=LLM_MODEL=모델이름
+// ⚠ 이렇게 넣은 키는 앱(웹이면 JS 파일) 안에 들어가요. 시연·개발용으로만 쓰고, 배포할 때는 서버에서 부르도록 바꿔야 해요.
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;

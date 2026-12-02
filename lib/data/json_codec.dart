@@ -6,6 +6,8 @@
 // - enum 은 이름(name)으로 저장합니다. 모르는 값이면 기본값으로 읽습니다.
 // - 필드가 비어 있어도 앱이 죽지 않도록 모든 값에 기본값을 둡니다.
 import '../models/models.dart';
+import '../models/saved_essay.dart';
+import '../models/team_models.dart';
 
 // ───────────────────────── 읽기 도우미
 Map<String, dynamic> asMap(Object? v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -313,4 +315,110 @@ Program programFromJson(String id, Map<String, dynamic> j) => Program(
       target: asStr(j['target']),
       desc: asStr(j['desc']),
       link: asStr(j['link']),
+    );
+
+// ───────────────────────── 팀장이 받은 신청 (TeamPosts/{postId}/Applications/{applicantId})
+/// 함께 보내는 기록은 원문·첨부를 빼고 제목·날짜·STAR 만
+Map<String, dynamic> sharedRecordToJson(ActivityRecord r) => {
+      'id': r.id,
+      'step': r.step,
+      'title': r.title,
+      'date': r.date,
+      'star': {'s': r.star.s, 't': r.star.t, 'a': r.star.a, 'r': r.star.r},
+    };
+
+Map<String, dynamic> teamApplicantToJson(TeamApplicant a) => {
+      ...teamApplicationToJson(a.application),
+      'applicantId': a.applicantId,
+      'applicantName': a.applicantName,
+      'sharedRecords': [for (final r in a.sharedRecords) sharedRecordToJson(r)],
+      'decidedAt': _date(a.decidedAt),
+    };
+
+TeamApplicant teamApplicantFromJson(String postId, String applicantId, Map<String, dynamic> j) => TeamApplicant(
+      applicantId: applicantId,
+      applicantName: asStr(j['applicantName'], '신청자'),
+      application: teamApplicationFromJson({...j, 'postId': postId}),
+      sharedRecords: [for (final r in asList(j['sharedRecords'])) recordFromJson(asMap(r))],
+      decidedAt: asDate(j['decidedAt']),
+    );
+
+// ───────────────────────── 공개 프로필 (PublicProfiles/{uid})
+Map<String, dynamic> publicProfileToJson(PublicProfile p) => {
+      'name': p.name,
+      'intro': p.intro,
+      'interests': p.interests,
+      'step': p.step,
+      'missionsDone': p.missionsDone,
+      'records': p.records,
+      'badges': p.badges,
+      'doneMissions': [
+        for (final m in p.doneMissions)
+          {'step': m.step, 'title': m.title, 'category': m.category, 'minutes': m.minutes, 'doneAt': _date(m.doneAt)},
+      ],
+    };
+
+PublicProfile publicProfileFromJson(String id, Map<String, dynamic> j) => PublicProfile(
+      id: id,
+      name: asStr(j['name']),
+      intro: asStr(j['intro']),
+      interests: asStringList(j['interests']),
+      step: _step(asInt(j['step'], 1)),
+      missionsDone: asInt(j['missionsDone']),
+      records: asInt(j['records']),
+      badges: asStringList(j['badges']),
+      doneMissions: [
+        for (final m in asList(j['doneMissions']))
+          DoneMission(
+            step: _step(asInt(asMap(m)['step'], 1)),
+            title: asStr(asMap(m)['title']),
+            category: asStr(asMap(m)['category']),
+            minutes: asInt(asMap(m)['minutes']),
+            doneAt: asDate(asMap(m)['doneAt']) ?? DateTime(2026),
+          ),
+      ],
+    );
+
+// ───────────────────────── 저장한 자기소개서 (Users/{uid}/Essays/{id})
+Map<String, dynamic> savedEssayToJson(SavedEssay e) => {
+      'createdAt': e.createdAt.toIso8601String(),
+      'updatedAt': _date(e.updatedAt),
+      'company': e.company,
+      'job': e.job,
+      'companyType': e.companyType,
+      'interests': e.interests,
+      'question': e.question,
+      'questionKey': e.questionKey,
+      'limit': e.limit,
+      'title': e.title,
+      'body': e.body,
+      'sources': [
+        for (final s in e.sources)
+          {'recordId': s.recordId, 'title': s.title, 'date': s.date, 'step': s.step, 'used': s.used},
+      ],
+    };
+
+SavedEssay savedEssayFromJson(String id, Map<String, dynamic> j) => SavedEssay(
+      id: id,
+      createdAt: asDate(j['createdAt']) ?? DateTime(2026),
+      updatedAt: asDate(j['updatedAt']),
+      company: asStr(j['company']),
+      job: asStr(j['job']),
+      companyType: asStr(j['companyType'], '아직 모름'),
+      interests: asStringList(j['interests']),
+      question: asStr(j['question']),
+      questionKey: j['questionKey'] is String ? j['questionKey'] as String : null,
+      limit: asInt(j['limit'], 500),
+      title: asStr(j['title']),
+      body: asStr(j['body']),
+      sources: [
+        for (final x in asList(j['sources']))
+          EssaySource(
+            recordId: asStr(asMap(x)['recordId']),
+            title: asStr(asMap(x)['title'], '(제목 없음)'),
+            date: asStr(asMap(x)['date']),
+            step: _step(asInt(asMap(x)['step'], 1)),
+            used: asMap(x)['used'] != false,
+          ),
+      ],
     );

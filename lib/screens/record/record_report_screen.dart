@@ -2,17 +2,21 @@
 //   첫 화면: 요약 카드(활동 기록 '보기' → 기록별 역량 창) → AI로 자기소개서 쓰기 → 한 줄 강점 · 추천 직무 · 보완할 점
 //   자기소개서는 EssayScreen 에서 AI 가 써요 (목표 → 활동 고르기 → 문항·글자 수)
 // 활동 기록 목록의 '경험 리포트·자기소개서' 에서 진입
-// TODO(AI): 강점·추천 직무·보완할 점은 아직 정해진 규칙(_ReportBuilder). 나중에 AI 결과로 교체
+// 강점·추천 직무·보완할 점: AI 키로 실행하면 AI 리포트(services/report_ai.dart, AppState.refreshReport),
+// 키가 없거나 AI 가 실패하면 정해진 규칙(_ReportBuilder)으로 만들어요.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/interest_groups.dart';
 import '../../models/models.dart';
 import '../../router/main_tabs.dart';
+import '../../services/report_ai.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'essay_screen.dart';
+import 'gap_actions_sheet.dart';
+import 'saved_essays_screen.dart';
 
 class RecordReportScreen extends StatefulWidget {
   const RecordReportScreen({super.key});
@@ -22,6 +26,15 @@ class RecordReportScreen extends StatefulWidget {
 }
 
 class _RecordReportScreenState extends State<RecordReportScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // 기록이 바뀌었을 때만 AI 를 다시 불러요 (키 없이 실행하면 아무것도 안 함)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppState>().refreshReport();
+    });
+  }
+
   /// 홈 화면으로 돌아가서 STEP 탭의 해당 단계 열기
   void _goStep(int step) {
     Navigator.popUntil(context, (r) => r.isFirst);
@@ -41,7 +54,7 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
         ),
       );
     }
-    final report = _ReportBuilder(state.user, state.records);
+    final report = _ReportBuilder(state.user, state.records, ai: state.aiReport);
 
     return Scaffold(
       appBar: AppBar(title: const Text('경험 리포트')),
@@ -49,6 +62,20 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           _Overview(report: report),
+          if (state.reportLoading)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 8),
+                Text('AI가 기록을 읽고 리포트를 정리하는 중이에요…', style: AppText.caption.copyWith(fontSize: 11.5)),
+              ]),
+            )
+          else if (report.byAi)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('AI가 활동 기록을 읽고 정리했어요. 기록을 고치면 다시 정리해요.', style: AppText.caption.copyWith(fontSize: 11.5)),
+            ),
           // AI 자기소개서 (목표 → 활동 고르기 → 문항)
           AppCard(
             margin: const EdgeInsets.only(top: 12),
@@ -84,6 +111,7 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
               ],
             ),
           ),
+          const SavedEssaysEntryCard(),
           _StrengthCard(text: report.strength),
           const _SubTitle('추천 직무'),
           AppCard(
@@ -113,7 +141,7 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
                                 ),
                               ),
                               Text(
-                                '관심 분야 ${j.interest} · ${j.skill} 역량과 잘 맞아요',
+                                j.reason,
                                 style: AppText.caption,
                               ),
                             ],
@@ -137,7 +165,8 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
           for (final g in report.gaps)
             _GapRow(
               gap: g,
-              onTap: g.step == null ? null : () => _goStep(g.step!),
+              // 바로 STEP 탭으로 가지 않고, 맞는 활동 상세 · 바로 기록 · STEP 전체 중에서 고르게 해요
+              onTap: () => showGapActions(context, skill: g.skill, todo: g.todo, step: g.step, goStep: _goStep),
             ),
         ],
       ),
@@ -148,7 +177,7 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
 // ───────────────────────── 리포트 내용 만들기 (더미 규칙)
 
 typedef _Skill = ({String name, List<ActivityRecord> records});
-typedef _Job = ({String name, String interest, String skill});
+typedef _Job = ({String name, String reason});
 typedef _Gap = ({String skill, String todo, int? step});
 
 /// 기록 내용에 이 단어가 있으면 → 해당 역량 (AI 연결 전 임시 규칙)
@@ -180,11 +209,16 @@ const _interestJobs = {
 const _defaultJobs = (jobs: ['사무 보조', '고객 상담원'], skill: '꾸준함');
 
 class _ReportBuilder {
-  _ReportBuilder(this.user, List<ActivityRecord> all)
-    : records = [...all]..sort((a, b) => a.date.compareTo(b.date)); // 오래된 → 최근
+  _ReportBuilder(this.user, List<ActivityRecord> all, {AiReport? ai})
+    : _ai = ai,
+      records = [...all]..sort((a, b) => a.date.compareTo(b.date)); // 오래된 → 최근
 
   final AppUser user;
   final List<ActivityRecord> records;
+
+  /// AI 리포트 (없으면 규칙)
+  final AiReport? _ai;
+  bool get byAi => _ai != null;
 
   static String textOf(ActivityRecord r) =>
       [r.title, r.raw, r.star.s, r.star.t, r.star.a, r.star.r].join(' ');
@@ -193,8 +227,15 @@ class _ReportBuilder {
   static int score(ActivityRecord r, String skill) =>
       (_skillKeywords[skill] ?? const []).where(textOf(r).contains).length;
 
-  /// 역량별 근거 기록 (근거가 많은 순, 근거 없는 역량은 빠짐)
-  late final List<_Skill> skills =
+  /// 역량별 근거 기록 (근거가 많은 순, 근거 없는 역량은 빠짐). AI 리포트가 있으면 AI 가 고른 역량
+  late final List<_Skill> skills = _ai != null && _ai.skills.isNotEmpty
+      ? [
+          for (final sk in _ai.skills)
+            (name: sk.name, records: records.where((r) => sk.recordIds.contains(r.id)).toList()),
+        ]
+      : _ruleSkills;
+
+  late final List<_Skill> _ruleSkills =
       [
           for (final name in _skillKeywords.keys)
             (
@@ -206,6 +247,9 @@ class _ReportBuilder {
 
   /// 이 기록이 근거가 되는 역량 (단어가 많이 맞는 순)
   List<String> skillsOf(ActivityRecord r) {
+    if (_ai != null && _ai.skills.isNotEmpty) {
+      return [for (final sk in _ai.skills) if (sk.recordIds.contains(r.id)) sk.name];
+    }
     final names = _skillKeywords.keys.where((k) => score(r, k) > 0).toList();
     return names..sort((a, b) => score(r, b).compareTo(score(r, a)));
   }
@@ -213,7 +257,9 @@ class _ReportBuilder {
   String get top => skills.isEmpty ? '꾸준함' : skills.first.name;
   String get _second => skills.length < 2 ? '배우는 자세' : skills[1].name;
 
-  String get headline =>
+  String get headline => _ai?.headline ?? _ruleHeadline;
+
+  String get _ruleHeadline =>
       '$top${josa(top, '과', '와')} $_second${josa(_second, '을', '를')} 갖춘 ${user.name}입니다';
 
   String get period => '${records.first.date} ~ ${records.last.date}';
@@ -225,14 +271,20 @@ class _ReportBuilder {
   }
 
   /// 한 줄 강점
-  String get strength {
+  String get strength => _ai?.strength ?? _ruleStrength;
+
+  String get _ruleStrength {
     final n = skills.isEmpty ? 0 : skills.first.records.length;
     return '기록 ${records.length}개 중 $n개에서 $top${josa(top, '이', '가')} 드러나요. '
         '배운 것을 바로 실행으로 옮기는 힘이 강점이에요.';
   }
 
   /// 관심 분야에 맞는 추천 직무 2~3개
-  late final List<_Job> jobs = () {
+  late final List<_Job> jobs = _ai != null && _ai.jobs.isNotEmpty
+      ? [for (final j in _ai.jobs) (name: j.name, reason: j.reason)]
+      : _ruleJobs;
+
+  late final List<_Job> _ruleJobs = () {
     final picked = <_Job>[];
     // 관심 분야(예: '재무/회계')는 묶음(예: '사무·행정')으로 바꿔서도 찾아봅니다
     final interests = {
@@ -246,22 +298,26 @@ class _ReportBuilder {
       final m = _interestJobs[i]!;
       for (final j in m.jobs) {
         if (picked.length < 3 && !picked.any((p) => p.name == j)) {
-          picked.add((name: j, interest: i, skill: m.skill));
+          picked.add((name: j, reason: '관심 분야 $i · ${m.skill} 역량과 잘 맞아요'));
         }
       }
     }
     if (picked.isEmpty) {
       for (final j in _defaultJobs.jobs) {
-        picked.add((name: j, interest: '전체', skill: _defaultJobs.skill));
+        picked.add((name: j, reason: '관심 분야 전체 · ${_defaultJobs.skill} 역량과 잘 맞아요'));
       }
     }
     return picked;
   }();
 
   /// 기록이 없는 역량 → 다음에 해 볼 활동
-  late final List<_Gap> gaps = [
+  late final List<_Gap> gaps = _ai != null
+      ? [for (final g in _ai.gaps) (skill: g.skill, todo: g.todo, step: g.step)]
+      : _ruleGaps;
+
+  late final List<_Gap> _ruleGaps = [
     for (final name in _skillKeywords.keys)
-      if (!skills.any((s) => s.name == name))
+      if (!_ruleSkills.any((s) => s.name == name))
         (skill: name, todo: _gapTodo[name]!.todo, step: _gapTodo[name]!.step),
   ];
 

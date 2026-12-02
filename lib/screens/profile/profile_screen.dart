@@ -10,6 +10,7 @@ import '../../services/readiness_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/email_verify_card.dart';
 import '../../widgets/home/certificate_dialog.dart';
 import '../../models/models.dart';
 import 'profile_edit_screen.dart';
@@ -346,6 +347,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (state.needsEmailVerification) const EmailVerifyCard(),
           Center(child: Avatar(name: u.name, size: 72)),
           const SizedBox(height: 10),
           Center(child: Text(u.name, style: AppText.h2)),

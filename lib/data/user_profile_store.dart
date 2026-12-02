@@ -23,9 +23,15 @@ class StoredProfile {
     this.tutorialClosed = false,
     this.tutorialSkipped = const {},
     this.likes = const [],
+    this.reportJson,
+    this.reportSignature,
   });
 
   final DiagnosisProfile diagnosis;
+
+  /// 마지막 AI 경험 리포트 (services/report_ai.dart AiReport.toJson). 재료가 같으면 다시 부르지 않아요
+  final Map<String, dynamic>? reportJson;
+  final String? reportSignature;
 
   /// 마지막 AI 준비도 판단 (ReadinessResult.toJson). 없으면 null
   final Map<String, dynamic>? readinessJson;
@@ -45,6 +51,8 @@ class StoredProfile {
     bool? tutorialClosed,
     Set<String>? tutorialSkipped,
     List<String>? likes,
+    Map<String, dynamic>? reportJson,
+    String? reportSignature,
   }) =>
       StoredProfile(
         diagnosis: diagnosis ?? this.diagnosis,
@@ -53,6 +61,8 @@ class StoredProfile {
         tutorialClosed: tutorialClosed ?? this.tutorialClosed,
         tutorialSkipped: tutorialSkipped ?? this.tutorialSkipped,
         likes: likes ?? this.likes,
+        reportJson: reportJson ?? this.reportJson,
+        reportSignature: reportSignature ?? this.reportSignature,
       );
 
   Map<String, dynamic> toJson() => {
@@ -61,6 +71,8 @@ class StoredProfile {
         'readiness_signature': readinessSignature,
         'tutorial': {'closed': tutorialClosed, 'skipped': tutorialSkipped.toList()},
         'likes': likes,
+        'report': reportJson,
+        'report_signature': reportSignature,
       };
 
   factory StoredProfile.fromJson(Map<String, dynamic> j) {
@@ -72,6 +84,8 @@ class StoredProfile {
       tutorialClosed: tutorial['closed'] as bool? ?? false,
       tutorialSkipped: {for (final s in (tutorial['skipped'] as List? ?? const [])) '$s'},
       likes: [for (final l in (j['likes'] as List? ?? const [])) '$l'],
+      reportJson: j['report'] is Map ? Map<String, dynamic>.from(j['report'] as Map) : null,
+      reportSignature: j['report_signature'] as String?,
     );
   }
 }

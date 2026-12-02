@@ -14,7 +14,7 @@ class MemberProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // TODO(API): 회원 공개 프로필 조회
+    // 샘플 팀원이 아니면 서버 공개 프로필(PublicProfiles)로 보여요. (AppState.memberById)
     final state = context.watch<AppState>();
     final m = state.memberById(memberId);
     if (m == null) {
@@ -87,7 +87,15 @@ class MemberProfileScreen extends StatelessWidget {
             variant: ButtonVariant.outline,
             onPressed: () => AppNav.toMemberActivity(context, m.id),
           ),
-          const TodoBox('공개 범위(사용자가 공개한 기록만 보여주기) 정해지면 반영'),
+          if (findMember(m.id) == null && m.id != state.user.id)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                '활동 기록은 이 사람이 내 모집 글에 신청하며 함께 보낸 것만 보여요.',
+                style: AppText.caption.copyWith(fontSize: 11.5),
+                textAlign: TextAlign.center,
+              ),
+            ),
         ],
       ),
     );

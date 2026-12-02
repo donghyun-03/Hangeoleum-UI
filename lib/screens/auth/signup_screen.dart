@@ -1,5 +1,6 @@
 // 회원가입 (청년 / 활동기관)
 // 서버(Firebase)가 연결되어 있으면 Firebase Authentication 계정을 만들고 Users/{uid} 문서에 가입 정보를 저장합니다.
+// 서버 없이 실행 중이어도 비밀번호(6자 이상 · 확인 일치)는 꼭 받고, 그 실행 동안 이메일·비밀번호로 로그인할 수 있어요.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -42,9 +43,13 @@ class _SignupScreenState extends State<SignupScreen> {
     String? err;
     if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_f['email']!.text.trim())) {
       err = '이메일을 확인해 주세요.';
-    } else if (state.hasBackend && _f['password']!.text.length < 6) {
+    } else if (_f['password']!.text.isEmpty) {
+      err = '비밀번호를 입력해 주세요.';
+    } else if (_f['password']!.text.length < 6) {
       err = '비밀번호는 6자 이상으로 정해 주세요.';
-    } else if (state.hasBackend && _f['password']!.text != _f['password2']!.text) {
+    } else if (_f['password2']!.text.isEmpty) {
+      err = '비밀번호를 한 번 더 입력해 주세요.';
+    } else if (_f['password']!.text != _f['password2']!.text) {
       err = '비밀번호 확인이 맞지 않아요.';
     } else if (_f['name']!.text.trim().isEmpty) {
       err = _role == UserRole.youth ? '이름을 입력해 주세요.' : '기관명을 입력해 주세요.';
@@ -84,10 +89,14 @@ class _SignupScreenState extends State<SignupScreen> {
         _error = failed;
       });
       if (failed != null) return;
+      showToast(context, '가입했어요! ${_f['email']!.text.trim()} 로 인증 메일을 보냈어요.');
     } else {
-      // 서버 없이 실행 중: 샘플 사용자에 가입 정보를 덮어씁니다. (메모리만)
-      state.loginAs(_role, diagnosed: _role == UserRole.institution);
-      state.updateUser(fill);
+      // 서버 없이 실행 중: 이 실행 동안만 계정을 기억합니다. (로그인할 때 비밀번호 확인)
+      final failed = state.signUpLocal(email: _f['email']!.text, password: _f['password']!.text, role: _role, fill: fill);
+      if (failed != null) {
+        setState(() => _error = failed);
+        return;
+      }
     }
     if (!mounted) return;
     AppNav.resetTo(context, _role == UserRole.youth ? Routes.diagnosis : Routes.main);

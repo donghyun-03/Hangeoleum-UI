@@ -1,16 +1,19 @@
 // AI 자기소개서 쓰기 — 경험 리포트의 'AI로 자기소개서 쓰기' 에서 진입
 // ① 목표(희망 기업·직무, 없으면 관심 분야) → ② 활동 고르기(AI 추천은 미리 체크, 사용자가 바꿈) → ③ 문항·글자 수 고르고 쓰기
 // 사용자가 최종 선택을 하고, AI 는 이유·보완 팁·부족한 경험을 알려 준 뒤 고른 활동으로 글을 써요.
+// 다 쓴 글은 '저장'하면 목표 기업·직무·문항·근거 활동과 함께 남아요 (saved_essays_screen.dart). 저장 안 하고 나가면 한 번 물어봐요.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../models/saved_essay.dart';
 import '../../services/essay_service.dart';
 import '../../services/star_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'saved_essays_screen.dart';
 
 const _jobChips = ['서비스 기획', '데이터 분석', '개발', '마케팅', '디자인', '사무 행정'];
 const _stepLabels = ['목표', '활동 고르기', '자소서'];
@@ -39,7 +42,9 @@ class _EssayScreenState extends State<EssayScreen> {
   final _customQuestion = TextEditingController(); // 회사 문항 직접 입력 (있으면 이걸 써요)
   int _limit = 500;
   Essay? _essay;
-  ({String question, int limit, List<String> picked})? _written; // 마지막으로 쓴 조건
+  ({String question, String? questionKey, int limit, List<String> picked, EssayTarget target})? _written; // 마지막으로 쓴 조건
+  Essay? _savedOf; // 마지막으로 저장한 글 (지금 글과 같으면 저장된 상태)
+  String? _savedId; // 그 글의 저장 id (다시 쓴 글은 새 글로 따로 저장돼요)
   final Map<String, TextEditingController> _answers = {}; // AI 질문 → 답
 
   bool _loading = false;
@@ -122,12 +127,14 @@ class _EssayScreenState extends State<EssayScreen> {
           if (r.id == id) r,
     ];
     final answers = withAnswers ? {for (final e in _answers.entries) e.key: e.value.text} : const <String, String>{};
-    final question = _question, limit = _limit, ids = [..._picked];
-    final essay = await essayService.write(_target, picked, question: question, limit: limit, answers: answers);
+    final question = _question, limit = _limit, ids = [..._picked], target = _target;
+    final questionKey = _customQuestion.text.trim().isEmpty ? _questionKey : null;
+    final essay = await essayService.write(target, picked, question: question, limit: limit, answers: answers);
     if (!mounted) return;
     setState(() {
       _essay = essay;
-      _written = (question: question, limit: limit, picked: ids);
+      _written = (question: question, questionKey: questionKey, limit: limit, picked: ids, target: target);
+      _savedId = null;
       for (final c in _answers.values) {
         c.dispose();
       }
@@ -145,9 +152,72 @@ class _EssayScreenState extends State<EssayScreen> {
       ..insert(j, id);
   });
 
-  void _back() {
+  /// 쓴 글을 아직 저장하지 않았는지
+  bool get _unsaved => _essay != null && !identical(_essay, _savedOf);
+
+  /// 지금 글을 저장 (목표·문항·근거 활동까지). 저장한 id 를 돌려줘요
+  String? _save() {
+    final essay = _essay, w = _written;
+    if (essay == null || w == null) return null;
+    final state = context.read<AppState>();
+    final used = essay.usedIds.toSet();
+    final now = DateTime.now();
+    final id = _savedId ?? 'essay-${now.microsecondsSinceEpoch}';
+    state.saveEssay(SavedEssay(
+      id: id,
+      createdAt: now,
+      company: w.target.company,
+      job: w.target.job,
+      companyType: w.target.companyType,
+      interests: w.target.interests,
+      question: w.question,
+      questionKey: w.questionKey,
+      limit: w.limit,
+      title: essay.title,
+      body: essay.body,
+      sources: [
+        for (final rid in w.picked)
+          if (state.recordById(rid) case final r?)
+            EssaySource(
+              recordId: r.id,
+              title: r.title,
+              date: r.date,
+              step: r.step,
+              // AI 가 쓴 활동 id 를 안 알려 주면 고른 활동을 모두 쓴 것으로 봐요
+              used: used.isEmpty || used.contains(r.id),
+            ),
+      ],
+    ));
+    setState(() {
+      _savedOf = essay;
+      _savedId = id;
+    });
+    return id;
+  }
+
+  /// 저장하지 않은 글이 있으면 나가기 전에 물어봐요. 나가도 되면 true
+  Future<bool> _confirmLeave() async {
+    if (!_unsaved) return true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('저장하지 않은 자기소개서가 있어요'),
+        content: const Text('나가면 지금 쓴 글이 사라져요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'leave'), child: const Text('그냥 나가기')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('저장하고 나가기')),
+        ],
+      ),
+    );
+    if (choice == 'save') _save();
+    return choice == 'save' || choice == 'leave';
+  }
+
+  Future<void> _back() async {
     if (_step == 0 || _loading) {
-      Navigator.pop(context);
+      if (!_loading && !await _confirmLeave()) return;
+      if (mounted) Navigator.pop(context);
     } else {
       setState(() {
         _step--;
@@ -175,12 +245,25 @@ class _EssayScreenState extends State<EssayScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     return PopScope(
-      canPop: _step == 0,
+      canPop: _step == 0 && !_unsaved,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('AI 자기소개서')),
+        appBar: AppBar(
+          title: const Text('AI 자기소개서'),
+          actions: [
+            IconButton(
+              tooltip: '저장한 자기소개서',
+              icon: Badge(
+                isLabelVisible: state.essays.isNotEmpty,
+                label: Text('${state.essays.length}'),
+                child: const Icon(Icons.folder_outlined),
+              ),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedEssaysScreen())),
+            ),
+          ],
+        ),
         bottomNavigationBar: BottomBar(child: _bottom(state)),
         body: ListView(
           padding: const EdgeInsets.all(20),
@@ -454,6 +537,17 @@ class _EssayScreenState extends State<EssayScreen> {
                     },
                     icon: const Icon(Icons.copy, size: 16),
                     label: const Text('전체 복사'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _unsaved
+                        ? () {
+                            final id = _save();
+                            if (id == null) return;
+                            showToast(context, '자기소개서를 저장했어요. 오른쪽 위 폴더에서 볼 수 있어요.');
+                          }
+                        : null,
+                    icon: Icon(_unsaved ? Icons.bookmark_add_outlined : Icons.bookmark_added, size: 16),
+                    label: Text(_unsaved ? '저장' : '저장됨'),
                   ),
                 ],
               ),

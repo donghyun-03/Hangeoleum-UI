@@ -50,3 +50,6 @@ __pycache__/
 *firebase-adminsdk*.json
 serviceAccount*.json
 *-admin-key.json
+
+# AI 키 (flutter run --dart-define-from-file=env/llm.json) — 절대 올리지 않기. 예시는 env/llm.example.json
+env/llm.json

@@ -210,6 +210,8 @@ class _TeamPostCard extends StatelessWidget {
           Text(p.category, style: AppText.caption.copyWith(fontSize: 11)),
           TagBadge(p.isFull ? '모집 완료' : '모집 중 ${p.current}/${p.max}명', tone: p.isFull ? BadgeTone.gray : BadgeTone.green),
           if (mine) const TagBadge('내 글', tone: BadgeTone.dark),
+          if (mine && state.pendingApplicantCount(p.id) > 0)
+            TagBadge('새 신청 ${state.pendingApplicantCount(p.id)}', tone: BadgeTone.red),
           if (application != null)
             TagBadge('신청 완료 · ${applicationStatusLabel[application.status]}', tone: BadgeTone.dark),
         ]),
