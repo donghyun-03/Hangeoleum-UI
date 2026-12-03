@@ -191,6 +191,9 @@ Map<String, dynamic> teamPostToJson(TeamPost p) => {
       'wantedRoles': p.wantedRoles,
       'deadline': p.deadline,
       'contactLink': p.contactLink,
+      // 모집 상태: recruiting(모집 중) / full(인원 다 참) / closed(팀장이 마감)
+      'isClosed': p.isClosed,
+      'status': p.recruitStatus.name,
     };
 
 /// [createdAt] 이 있으면 "3시간 전" 같은 표시 문자열을 만들어 postedAgo 에 넣습니다.
@@ -213,6 +216,7 @@ TeamPost teamPostFromJson(String id, Map<String, dynamic> j, {DateTime? now}) {
     wantedRoles: asStringList(j['wantedRoles']),
     deadline: asStrOrNull(j['deadline']),
     contactLink: asStrOrNull(j['contactLink']),
+    isClosed: j['isClosed'] == true || j['status'] == TeamRecruitStatus.closed.name,
   );
 }
 
@@ -260,7 +264,9 @@ Opportunity? jobPostingFromJson(String id, Map<String, dynamic> j, {DateTime? no
     id: id,
     step: 4,
     kind: OpportunityKind.job,
-    field: sectors.isNotEmpty ? sectors.first : (asStrOrNull(j['job']) ?? asStrOrNull(j['field']) ?? '채용'),
+    // 관심 분야별 신입 공고(피드)는 관심 분야 이름(예: 재무/회계)으로 묶어서 '직무' 필터·추천순에 써요
+    field: asStrOrNull(j['interest']) ??
+        (sectors.isNotEmpty ? sectors.first : (asStrOrNull(j['job']) ?? asStrOrNull(j['field']) ?? '채용')),
     title: asStr(j['title']),
     org: asStrOrNull(j['corp']) ?? asStr(j['company']),
     region: asStrOrNull(j['region']) ?? '지역 정보 없음',

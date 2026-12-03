@@ -131,6 +131,7 @@ python tool/upload_to_firestore.py --key ../keys/hangeoleum-admin.json --prune
 | 작업 | 하는 일 | 하루 양 |
 | --- | --- | --- |
 | `ontong` | 온통청년 정책 전체 받기 → 변환 → STEP 3·마감 임박·새 소식 고르기 → `YouthPolicies` | API 약 30~40번 호출, Firestore 쓰기는 바뀐 문서만 (보통 수십 건) |
+| `feed` | 관심 분야 16개별 신입 공고 → `JobPostings` (STEP 4 가 관심기업 없이도 채워짐, 추천순에서 내 관심 분야가 먼저) | 사람인 요청 약 32번(검색 16 + 상세 16), 분야당 최대 4건 · 5일 동안 다시 안 보이면 지움 |
 | `requests` | 앱에서 들어온 `CrawlRequests` 처리 | 최대 3건 |
 | `recrawl` | 수집한 지 7일 지난 `CompanyCriteria` 다시 수집 | 최대 2건 |
 | `prune` | 마감 지난 `JobPostings` 지우기 | — |
@@ -151,7 +152,8 @@ python tool/test_daily_sync.py                  # 테스트 (네트워크·Fireb
 ```
 
 서버에 정책이 아직 없으면 앱은 `lib/data/ontong_programs.dart`(만든 날 기준 정책)를 그대로 씁니다.
-> 사람인 수집은 하루 최대 5건(요청 3 + 다시 수집 2), 요청 사이 3초, robots.txt 확인. 채용 사이트를 허락 없이 반복 수집하면 법적 문제가 될 수 있어 양을 이 이상 늘리지 마세요.
+> 사람인 수집: 피드(검색 16 + 상세 16) + 관심기업 요청 3건 + 다시 수집 2건, 요청 사이 3초, robots.txt 확인.
+> 바로 채워 보고 싶으면 Actions → **공고 수집** → `mode = feed` 로 수동 실행 (이것도 `DAILY_SYNC_ENABLED` 가 `true` 여야 함).
 
 ## 코드 구조
 

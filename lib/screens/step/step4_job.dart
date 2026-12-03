@@ -64,10 +64,16 @@ class _Step4JobState extends State<Step4Job> {
           .toList(),
       widget.sort,
     );
-    // 추천순: 내 관심기업 공고를 먼저
+    // 추천순: 내 관심기업 공고 → 내 관심 분야 신입 공고(피드) → 나머지
     bool mine(Opportunity o) => company != null && sameCompany(o.company ?? o.org, company);
-    final list = widget.sort == StepSort.recommend && company != null
-        ? [...sorted.where(mine), ...sorted.where((o) => !mine(o))]
+    final interests = state.user.interests.toSet();
+    bool myField(Opportunity o) => interests.contains(o.field);
+    final list = widget.sort == StepSort.recommend
+        ? [
+            ...sorted.where(mine),
+            ...sorted.where((o) => !mine(o) && myField(o)),
+            ...sorted.where((o) => !mine(o) && !myField(o)),
+          ]
         : sorted;
     final mineCount = list.where(mine).length;
 

@@ -89,3 +89,36 @@ class PublicProfile {
         badges: badges,
       );
 }
+
+/// 팀 모집 상태 (서버 TeamPosts.status)
+enum TeamRecruitStatus {
+  /// 모집 중
+  recruiting,
+
+  /// 인원이 다 차서 모집 완료
+  full,
+
+  /// 팀장이 직접 마감
+  closed,
+}
+
+const teamRecruitStatusLabel = {
+  TeamRecruitStatus.recruiting: '모집 중',
+  TeamRecruitStatus.full: '모집 완료',
+  TeamRecruitStatus.closed: '모집 마감',
+};
+
+extension TeamPostRecruit on TeamPost {
+  /// 직접 마감했으면 closed, 인원이 다 찼으면 full, 아니면 recruiting
+  TeamRecruitStatus get recruitStatus => isClosed
+      ? TeamRecruitStatus.closed
+      : (current >= max ? TeamRecruitStatus.full : TeamRecruitStatus.recruiting);
+
+  /// 모집이 끝나서(완료·마감) 팀 활동이 시작된 글
+  bool get recruitDone => recruitStatus != TeamRecruitStatus.recruiting;
+
+  /// 카드에 쓰는 글자 (모집 중이면 인원도)
+  String get recruitLabel => recruitStatus == TeamRecruitStatus.recruiting
+      ? '모집 중 $current/$max명'
+      : teamRecruitStatusLabel[recruitStatus]!;
+}
