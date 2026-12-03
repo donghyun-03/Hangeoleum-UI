@@ -1,9 +1,13 @@
 // 회원가입 (청년 / 활동기관)
 // 서버(Firebase)가 연결되어 있으면 Firebase Authentication 계정을 만들고 Users/{uid} 문서에 가입 정보를 저장합니다.
 // 서버 없이 실행 중이어도 비밀번호(6자 이상 · 확인 일치)는 꼭 받고, 그 실행 동안 이메일·비밀번호로 로그인할 수 있어요.
+// 이메일은 형식이 틀리면 칸 아래에 바로 알려 주고, 생년월일(YYYYMMDD)로 만 나이를 계산하고,
+// 연락처는 숫자만 쳐도 010-0000-0000 모양으로 바뀌고, 주소는 시·도 → 시·군·구를 골라요.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/regions.dart';
 import '../../models/models.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
@@ -25,8 +29,12 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _busy = false;
   bool _showPw = false;
   String? _error;
+
+  /// 주소: 시·도 / 시·군·구
+  String? _sido;
+  String? _sigungu;
   final _f = {
-    for (final k in ['email', 'password', 'password2', 'name', 'age', 'phone', 'major', 'address', 'addressDetail'])
+    for (final k in ['email', 'password', 'password2', 'name', 'birth', 'phone', 'major'])
       k: TextEditingController(),
   };
 
@@ -41,8 +49,10 @@ class _SignupScreenState extends State<SignupScreen> {
   Future<void> _submit() async {
     final state = context.read<AppState>();
     String? err;
-    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_f['email']!.text.trim())) {
-      err = '이메일을 확인해 주세요.';
+    final birthText = _f['birth']!.text.trim();
+    final birth = parseBirth(birthText);
+    if (!isEmailFormat(_f['email']!.text)) {
+      err = '이메일 형식이 아니에요. 예: example@email.com';
     } else if (_f['password']!.text.isEmpty) {
       err = '비밀번호를 입력해 주세요.';
     } else if (_f['password']!.text.length < 6) {
@@ -53,6 +63,8 @@ class _SignupScreenState extends State<SignupScreen> {
       err = '비밀번호 확인이 맞지 않아요.';
     } else if (_f['name']!.text.trim().isEmpty) {
       err = _role == UserRole.youth ? '이름을 입력해 주세요.' : '기관명을 입력해 주세요.';
+    } else if (_role == UserRole.youth && birthText.isNotEmpty && birth == null) {
+      err = '생년월일을 YYYYMMDD 8자리로 맞게 적어 주세요. 예: 20010306';
     } else if (!_agree) {
       err = '개인정보 수집·이용에 동의해 주세요.';
     }
@@ -63,13 +75,14 @@ class _SignupScreenState extends State<SignupScreen> {
     AppUser fill(AppUser u) => u.copyWith(
           email: _f['email']!.text.trim(),
           name: _f['name']!.text.trim(),
-          age: int.tryParse(_f['age']!.text) ?? 0,
+          age: birth == null ? 0 : ageOn(birth, DateTime.now()),
+          birthDate: birth == null ? '' : _ymd(birth),
           gender: _gender,
           phone: _f['phone']!.text,
           major: _f['major']!.text,
           education: _role == UserRole.youth ? (_education?.label ?? '') : '',
-          address: _f['address']!.text,
-          addressDetail: _f['addressDetail']!.text,
+          address: [?_sido, ?_sigungu].join(' '),
+          addressDetail: '',
         );
 
     if (state.hasBackend) {
@@ -301,7 +314,15 @@ class _SignupScreenState extends State<SignupScreen> {
             options: const [(UserRole.youth, '청년'), (UserRole.institution, '활동 제공자')],
           ),
           const SizedBox(height: 16),
-          LabeledField(label: '이메일', hint: 'example@email.com', controller: _f['email'], keyboardType: TextInputType.emailAddress),
+          LabeledField(
+            label: '이메일',
+            hint: 'example@email.com',
+            controller: _f['email'],
+            keyboardType: TextInputType.emailAddress,
+            onChanged: (_) => setState(() {}),
+            // 적는 중에 형식이 틀리면 바로 알려 줘요
+            errorText: _f['email']!.text.trim().isEmpty || isEmailFormat(_f['email']!.text) ? null : '이메일 형식이 아니에요',
+          ),
           const SizedBox(height: 12),
           LabeledField(
             label: '비밀번호',
@@ -321,7 +342,18 @@ class _SignupScreenState extends State<SignupScreen> {
             Row(children: [
               Expanded(flex: 2, child: LabeledField(label: '이름', hint: '이름', controller: _f['name'])),
               const SizedBox(width: 10),
-              Expanded(child: LabeledField(label: '나이', hint: '만 나이', controller: _f['age'], keyboardType: TextInputType.number)),
+              Expanded(
+                child: LabeledField(
+                  label: '생년월일',
+                  hint: 'YYYYMMDD',
+                  controller: _f['birth'],
+                  keyboardType: TextInputType.number,
+                  maxLength: 8,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onChanged: (_) => setState(() {}),
+                  errorText: _f['birth']!.text.length == 8 && parseBirth(_f['birth']!.text) == null ? '날짜를 확인해 주세요' : null,
+                ),
+              ),
             ]),
             const SizedBox(height: 12),
             Flex(
@@ -340,7 +372,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 ]),
               ),
               SizedBox(width: narrow ? 0 : 10, height: narrow ? 12 : 0),
-              _pairChild(narrow: narrow, child: LabeledField(label: '연락처', hint: '010-0000-0000', controller: _f['phone'], keyboardType: TextInputType.phone)),
+              _pairChild(narrow: narrow, child: LabeledField(label: '연락처', hint: '010-0000-0000', controller: _f['phone'], keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter()])),
             ]),
             const SizedBox(height: 12),
             Row(children: [
@@ -351,54 +383,46 @@ class _SignupScreenState extends State<SignupScreen> {
           ] else ...[
             LabeledField(label: '기관명', hint: '예: 서울청년센터', controller: _f['name']),
             const SizedBox(height: 12),
-            LabeledField(label: '담당자 연락처', hint: '02-000-0000', controller: _f['phone'], keyboardType: TextInputType.phone),
+            LabeledField(label: '담당자 연락처', hint: '02-000-0000', controller: _f['phone'], keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter()]),
             const TodoBox('기관 인증 항목(사업자등록번호, 증빙 서류 등) 정해지면 추가'),
           ],
           const SizedBox(height: 4),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('주소', style: AppText.small.copyWith(fontSize: 12)),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _f['address'],
-                      decoration: const InputDecoration(hintText: '주소 검색'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Material(
-                    color: AppColors.paper,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      side: const BorderSide(color: AppColors.line),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      onTap: () {},
-                      child: SizedBox(
-                        width: 64,
-                        height: 48,
-                        child: Center(
-                          child: Text(
-                            '검색',
-                            style: AppText.body.copyWith(
-                              fontSize: 14,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+          // 주소: 시·도 → 시·군·구 선택 (상세 주소는 받지 않아요)
+          Text('지역', style: AppText.small.copyWith(fontSize: 12)),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                key: const ValueKey('sido'),
+                initialValue: _sido,
+                isExpanded: true,
+                hint: const Text('시·도', style: TextStyle(fontSize: 14)),
+                style: AppText.body.copyWith(fontSize: 14),
+                items: [
+                  for (final s in kRegions.keys) DropdownMenuItem(value: s, child: Text(s)),
                 ],
+                onChanged: (v) => setState(() {
+                  _sido = v;
+                  _sigungu = null;
+                }),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LabeledField(hint: '상세 주소', controller: _f['addressDetail']),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                // 시·도가 바뀌면 시·군·구 칸을 새로 그려서 비워요
+                key: ValueKey('sigungu-$_sido'),
+                initialValue: _sigungu,
+                isExpanded: true,
+                hint: const Text('시·군·구', style: TextStyle(fontSize: 14)),
+                style: AppText.body.copyWith(fontSize: 14),
+                items: [
+                  for (final g in kRegions[_sido] ?? const <String>[]) DropdownMenuItem(value: g, child: Text(g)),
+                ],
+                onChanged: _sido == null ? null : (v) => setState(() => _sigungu = v),
+              ),
+            ),
+          ]),
           const SizedBox(height: 16),
           InkWell(
   onTap: () => setState(() => _agree = !_agree),
@@ -444,4 +468,55 @@ class _SignupScreenState extends State<SignupScreen> {
       },
     );
   }
+}
+
+// ───────────────────────── 입력 확인 도우미 (테스트에서도 씀)
+
+/// 이메일 형식인지 (아이디@도메인.끝)
+bool isEmailFormat(String v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim());
+
+/// 'YYYYMMDD' → 날짜. 없는 날짜(20010230)나 미래, 1900년 이전이면 null
+DateTime? parseBirth(String v) {
+  if (!RegExp(r'^\d{8}$').hasMatch(v)) return null;
+  final y = int.parse(v.substring(0, 4));
+  final m = int.parse(v.substring(4, 6));
+  final d = int.parse(v.substring(6, 8));
+  final date = DateTime(y, m, d);
+  if (date.year != y || date.month != m || date.day != d) return null;
+  if (y < 1900 || date.isAfter(DateTime.now())) return null;
+  return date;
+}
+
+/// [birth] 기준 [today] 의 만 나이
+int ageOn(DateTime birth, DateTime today) {
+  var age = today.year - birth.year;
+  if (today.month < birth.month || (today.month == birth.month && today.day < birth.day)) age--;
+  return age;
+}
+
+String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// 숫자만 쳐도 010-1234-5678 모양으로 (서울 02 번호는 02-123-4567 / 02-1234-5678)
+class PhoneFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = formatPhone(newValue.text);
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+}
+
+String formatPhone(String input) {
+  var d = input.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('02')) {
+    if (d.length > 10) d = d.substring(0, 10);
+    if (d.length <= 2) return d;
+    if (d.length <= 5) return '${d.substring(0, 2)}-${d.substring(2)}';
+    if (d.length <= 9) return '${d.substring(0, 2)}-${d.substring(2, 5)}-${d.substring(5)}';
+    return '${d.substring(0, 2)}-${d.substring(2, 6)}-${d.substring(6)}';
+  }
+  if (d.length > 11) d = d.substring(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 7) return '${d.substring(0, 3)}-${d.substring(3)}';
+  if (d.length <= 10) return '${d.substring(0, 3)}-${d.substring(3, 6)}-${d.substring(6)}';
+  return '${d.substring(0, 3)}-${d.substring(3, 7)}-${d.substring(7)}';
 }

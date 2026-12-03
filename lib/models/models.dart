@@ -40,6 +40,9 @@ class AppUser {
   final String email;
   final String name;
   final int age;
+
+  /// 생년월일 YYYY-MM-DD (회원가입에서 입력, 나이는 여기서 계산). 예전 계정은 빈 값
+  final String birthDate;
   final String gender; // 'female' | 'male'
   final String phone;
   final String major; // 학부
@@ -65,6 +68,7 @@ class AppUser {
     required this.email,
     required this.name,
     required this.age,
+    this.birthDate = '',
     required this.gender,
     required this.phone,
     required this.major,
@@ -88,6 +92,7 @@ class AppUser {
     String? email,
     String? name,
     int? age,
+    String? birthDate,
     String? gender,
     String? phone,
     String? major,
@@ -111,6 +116,7 @@ class AppUser {
       email: email ?? this.email,
       name: name ?? this.name,
       age: age ?? this.age,
+      birthDate: birthDate ?? this.birthDate,
       gender: gender ?? this.gender,
       phone: phone ?? this.phone,
       major: major ?? this.major,

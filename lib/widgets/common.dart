@@ -1,5 +1,6 @@
 // 공통 위젯. 화면에서 반복되는 모양은 여기 추가해서 같이 씁니다.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 
@@ -248,6 +249,8 @@ class LabeledField extends StatelessWidget {
     this.maxLength,
     this.obscure = false,
     this.suffix,
+    this.inputFormatters,
+    this.errorText,
   });
 
   final String? label;
@@ -261,6 +264,12 @@ class LabeledField extends StatelessWidget {
   final bool obscure;
   final Widget? suffix;
 
+  /// 입력 모양 맞추기 (예: 숫자만, 연락처 하이픈 자동)
+  final List<TextInputFormatter>? inputFormatters;
+
+  /// 칸 아래 빨간 안내 (예: 이메일 형식이 아니에요). null 이면 안 보여요
+  final String? errorText;
+
   @override
   Widget build(BuildContext context) {
     final field = TextFormField(
@@ -271,8 +280,9 @@ class LabeledField extends StatelessWidget {
       maxLines: maxLines,
       maxLength: maxLength,
       obscureText: obscure,
+      inputFormatters: inputFormatters,
       style: const TextStyle(fontSize: 14),
-      decoration: InputDecoration(hintText: hint, suffixIcon: suffix, counterText: ''),
+      decoration: InputDecoration(hintText: hint, suffixIcon: suffix, counterText: '', errorText: errorText),
     );
     if (label == null) return field;
     return Column(
