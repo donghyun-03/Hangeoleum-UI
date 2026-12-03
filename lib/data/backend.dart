@@ -153,6 +153,7 @@ class HomeProgress {
     this.added = const {},
     this.missions = const {},
     this.missionDoneLog = const [],
+    this.doneAt = const {},
   });
 
   static const empty = HomeProgress();
@@ -172,6 +173,9 @@ class HomeProgress {
   /// 미션 완료 시각 (리듬 회복 판단용)
   final List<({String id, DateTime at})> missionDoneLog;
 
+  /// STEP 2~4 활동 완료 시각 ('STEP:id' → 시각) — 내 활동 '완료한 활동'에 날짜로 보여요
+  final Map<String, DateTime> doneAt;
+
   Map<String, dynamic> toJson() => {
         'completed': {for (final e in completed.entries) '${e.key}': e.value.toList()},
         'stopped': {for (final e in stopped.entries) '${e.key}': e.value.toList()},
@@ -186,6 +190,7 @@ class HomeProgress {
         'missionDoneLog': [
           for (final e in missionDoneLog) {'id': e.id, 'at': e.at.toIso8601String()},
         ],
+        'doneAt': {for (final e in doneAt.entries) e.key: e.value.toIso8601String()},
       };
 
   factory HomeProgress.fromJson(Map<String, dynamic> j) {
@@ -208,6 +213,9 @@ class HomeProgress {
         for (final e in asList(j['missionDoneLog']))
           if (asDate(asMap(e)['at']) case final at?) (id: '${asMap(e)['id'] ?? ''}', at: at),
       ],
+      doneAt: {
+        for (final e in asMap(j['doneAt']).entries) e.key: ?asDate(e.value),
+      },
     );
   }
 }

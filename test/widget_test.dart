@@ -140,7 +140,7 @@ void _registerStepTests() {
     await tester.tap(find.text('완료한 미션'));
     await tester.pumpAndSettle();
     expect(find.text('서연님의 활동'), findsOneWidget);
-    expect(find.text('완료한 미션 18'), findsOneWidget);
+    expect(find.text('완료한 활동 18'), findsOneWidget);
 
     await tester.tap(find.text('활동 기록 9'));
     await tester.pumpAndSettle();
