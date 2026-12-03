@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../models/team_models.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -30,6 +31,15 @@ class _Step2ConnectState extends State<Step2Connect> {
   List<FilterGroup> _groups = const [];
   FilterSelection? _filter;
   String _groupsSig = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // STEP 2 를 열 때마다 새 모집 글 · 내 신청 결과 · 내 글에 들어온 신청을 다시 받아요 (서버에 로그인했을 때만)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppState>().refreshTeams();
+    });
+  }
 
   @override
   void dispose() {
@@ -187,7 +197,19 @@ class _Step2ConnectState extends State<Step2Connect> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        if (state.signedInToServer)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: state.teamsRefreshing ? null : () => state.refreshTeams(),
+              icon: state.teamsRefreshing
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh, size: 16),
+              label: Text(state.teamsRefreshing ? '불러오는 중' : '새로고침', style: const TextStyle(fontSize: 12)),
+            ),
+          )
+        else
+          const SizedBox(height: 12),
 
         if (list.isEmpty)
           EmptyState(
@@ -246,10 +268,7 @@ class _TeamPostCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(p.category, style: AppText.caption.copyWith(fontSize: 11)),
-              TagBadge(
-                p.isFull ? '모집 완료' : '모집 중 ${p.current}/${p.max}명',
-                tone: p.isFull ? BadgeTone.gray : BadgeTone.green,
-              ),
+              TagBadge(p.recruitLabel, tone: p.isFull ? BadgeTone.gray : BadgeTone.green),
               if (mine) const TagBadge('내 글', tone: BadgeTone.dark),
               if (mine && state.pendingApplicantCount(p.id) > 0)
                 TagBadge(
@@ -259,7 +278,12 @@ class _TeamPostCard extends StatelessWidget {
               if (application != null)
                 TagBadge(
                   '신청 완료 · ${applicationStatusLabel[application.status]}',
-                  tone: BadgeTone.dark,
+                  // 응답 대기 = 노랑, 참여 확정 = 초록, 아쉽게 마감 = 회색
+                  tone: switch (application.status) {
+                    ApplicationStatus.pending => BadgeTone.amber,
+                    ApplicationStatus.accepted => BadgeTone.green,
+                    ApplicationStatus.rejected => BadgeTone.gray,
+                  },
                 ),
             ],
           ),

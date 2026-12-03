@@ -72,8 +72,8 @@ void _open(BuildContext context, Notice n) {
 
   if (n.group == 'deadline') {
     goTab(MainTab.home);
-  } else if (n.step == 1) {
-    goTab(MainTab.step, step: 1);
+  } else if (n.step case final step?) {
+    goTab(MainTab.step, step: step); // STEP 1 미션 · STEP 2 팀 신청 결과
   } else if (n.programId case final id?) {
     AppNav.toProgramDetail(context, id);
   }

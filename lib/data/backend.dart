@@ -63,6 +63,12 @@ abstract class Backend {
   Future<List<Program>> loadPrograms();
   Future<void> addProgram(String ownerUid, Program program);
 
+  /// 모집 글 고치기 (작성 시각 createdAt 은 그대로)
+  Future<void> updateTeamPost(TeamPost post);
+
+  /// 모집 상태만 바꾸기 (팀장이 마감·다시 열기, 수락으로 인원이 다 찼을 때)
+  Future<void> setTeamPostStatus(String postId, {required TeamRecruitStatus status, required bool isClosed});
+
   // ───────────── 팀 신청 받기 (TeamPosts/{postId}/Applications/{신청자 uid})
   /// 신청자가 보냄. 내 신청 목록(Users/{uid}/TeamApplications)과 따로, 팀장이 볼 수 있게 글 아래에도 저장합니다.
   Future<void> sendApplication(TeamApplicant applicant);

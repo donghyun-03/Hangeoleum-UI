@@ -272,6 +272,19 @@ class AppState extends ChangeNotifier {
   Future<void> _loadShared() async {
     final b = backend;
     if (b == null) return;
+    await _loadTeamPosts(b);
+    try {
+      final programs = await b.loadPrograms();
+      _programs
+        ..clear()
+        ..addAll(programs);
+    } catch (e) {
+      debugPrint('[프로그램 불러오기 실패] $e');
+    }
+    await loadCrawledData();
+  }
+
+  Future<void> _loadTeamPosts(Backend b) async {
     try {
       final posts = await b.loadTeamPosts();
       final ids = {for (final p in posts) p.id};
@@ -283,15 +296,25 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('[팀 모집 글 불러오기 실패] $e');
     }
+  }
+
+  bool _teamsRefreshing = false;
+  bool get teamsRefreshing => _teamsRefreshing;
+
+  /// STEP 2 를 열 때·당겨서 새로고침할 때: 새 모집 글, 내 신청의 결과(수락·거절), 내 글에 들어온 신청을 다시 받아요.
+  /// 서버에 로그인하지 않았으면 아무것도 안 해요.
+  Future<void> refreshTeams() async {
+    final b = backend;
+    if (b == null || _uid == null || _teamsRefreshing) return;
+    _teamsRefreshing = true;
+    notifyListeners();
     try {
-      final programs = await b.loadPrograms();
-      _programs
-        ..clear()
-        ..addAll(programs);
-    } catch (e) {
-      debugPrint('[프로그램 불러오기 실패] $e');
+      await _loadTeamPosts(b);
+      await _loadTeamSide(notifyChanges: true);
+    } finally {
+      _teamsRefreshing = false;
+      notifyListeners();
     }
-    await loadCrawledData();
   }
 
   // ───────────────────────── 크롤링 데이터 (STEP 4 공고 · 관심기업 공고 기준)
@@ -1073,7 +1096,7 @@ class AppState extends ChangeNotifier {
     final i = _teamPosts.indexWhere((p) => p.id == updated.id);
     if (i < 0) return;
     _teamPosts[i] = updated;
-    _push((b, _) => b.addTeamPost(updated));
+    _push((b, _) => b.updateTeamPost(updated)); // 작성 시각은 그대로
     notifyListeners();
   }
 
@@ -1083,9 +1106,13 @@ class AppState extends ChangeNotifier {
     if (i < 0) return;
     final next = _teamPosts[i].copyWith(isClosed: closed);
     _teamPosts[i] = next;
-    _push((b, _) => b.addTeamPost(next));
+    _pushPostStatus(next);
     notifyListeners();
   }
+
+  /// 모집 상태(status · isClosed)만 서버에 저장
+  void _pushPostStatus(TeamPost p) =>
+      _push((b, _) => b.setTeamPostStatus(p.id, status: p.recruitStatus, isClosed: p.isClosed));
 
   final List<TeamApplication> _applications = [];
   List<TeamApplication> get applications => List.unmodifiable(_applications);
@@ -1198,39 +1225,24 @@ class AppState extends ChangeNotifier {
       members.remove(applicantId);
       current--;
     }
+    final next = post.copyWith(memberIds: members, current: current);
     final pi = _teamPosts.indexWhere((p) => p.id == postId);
-    if (pi >= 0) _teamPosts[pi] = _withMembers(post, members, current);
+    if (pi >= 0) _teamPosts[pi] = next;
 
     _push(
       (b, _) =>
           b.decideApplicant(postId, applicantId, status, previous: previous),
     );
+    // 수락으로 인원이 다 찼거나(모집 완료), 빼서 다시 자리가 났으면(모집 중) 모집 상태도 저장
+    if (next.recruitStatus != post.recruitStatus) _pushPostStatus(next);
     notifyListeners();
     return null;
   }
 
-  TeamPost _withMembers(TeamPost p, List<String> memberIds, int current) =>
-      TeamPost(
-        id: p.id,
-        category: p.category,
-        title: p.title,
-        desc: p.desc,
-        current: current,
-        max: p.max,
-        weeks: p.weeks,
-        perWeek: p.perWeek,
-        mode: p.mode,
-        leaderId: p.leaderId,
-        postedAgo: p.postedAgo,
-        memberIds: memberIds,
-        description: p.description,
-        wantedRoles: p.wantedRoles,
-        deadline: p.deadline,
-        contactLink: p.contactLink,
-      );
-
-  /// 로그인 직후: 내가 보낸 신청의 결과, 내 글에 들어온 신청, 화면에 보일 사람들의 공개 프로필
-  Future<void> _loadTeamSide() async {
+  /// 로그인 직후·새로고침: 내가 보낸 신청의 결과, 내 글에 들어온 신청, 화면에 보일 사람들의 공개 프로필
+  /// 팀장이 수락·거절해서 결과가 바뀌었으면 알림을 하나 넣고, 내 신청 목록(Users/{uid}/TeamApplications)에도 결과를 남겨요.
+  /// [notifyChanges] 가 true(새로고침)면 내 글에 새로 들어온 신청도 알림으로 알려 줘요.
+  Future<void> _loadTeamSide({bool notifyChanges = false}) async {
     final b = backend;
     final uid = _uid;
     if (b == null || uid == null) return;
@@ -1240,20 +1252,48 @@ class AppState extends ChangeNotifier {
       ]);
       for (final (i, a) in _applications.indexed.toList()) {
         final s = statuses[a.postId];
-        if (s != null && s != a.status) _applications[i] = a.withStatus(s);
+        if (s == null || s == a.status) continue;
+        final updated = a.withStatus(s);
+        _applications[i] = updated;
+        _push((bk, id) => bk.saveTeamApplication(id, updated));
+        if (s != ApplicationStatus.pending) {
+          final title = teamPostById(a.postId)?.title ?? '팀 프로젝트';
+          _addTeamNotice(
+            'team-${a.postId}-${s.name}',
+            s == ApplicationStatus.accepted ? '「$title」 팀 신청이 수락됐어요' : '「$title」 팀 신청이 아쉽게 마감됐어요',
+            s == ApplicationStatus.accepted ? '참여 확정 · 홈 나의 활동에 추가됐어요' : '다른 모집 글에도 신청해 보세요',
+          );
+        }
       }
     } catch (e) {
       debugPrint('[팀 신청 결과 불러오기 실패] $e');
     }
+    final before = {
+      for (final e in _applicants.entries) e.key: {for (final a in e.value) a.applicantId},
+    };
     _applicants.clear();
     for (final p in _teamPosts.where((p) => p.leaderId == uid)) {
       try {
-        _applicants[p.id] = await b.loadApplicants(p.id);
+        final list = await b.loadApplicants(p.id);
+        _applicants[p.id] = list;
+        final old = before[p.id];
+        if (notifyChanges && old != null) {
+          final fresh = list.where((a) => a.status == ApplicationStatus.pending && !old.contains(a.applicantId)).length;
+          if (fresh > 0) {
+            _addTeamNotice('team-new-${p.id}-${list.length}', '「${p.title}」에 새 팀 신청이 $fresh건 왔어요', '내 모집 글에서 수락·거절할 수 있어요');
+          }
+        }
       } catch (e) {
         debugPrint('[팀 신청 불러오기 실패] $e');
       }
     }
     await _loadPublicProfiles();
+  }
+
+  /// STEP 2 팀 알림 (알림을 누르면 STEP 2 로 가요)
+  void _addTeamNotice(String id, String title, String meta) {
+    if (_notices.any((n) => n.id == id)) return;
+    _notices.insert(0, Notice(id: id, group: 'new', category: '팀 프로젝트', title: title, meta: meta, step: 2));
   }
 
   // ───────────────────────── 기관 프로그램 등록
@@ -1370,10 +1410,12 @@ class AppState extends ChangeNotifier {
   /// "다음 단계로 바꿀까요?"를 '아직이요'로 미룬 날짜
   DateTime? _stageAskSnoozedAt;
 
-  /// 참여가 확정된 팀 프로젝트 (그만둔 것 제외)
+  /// 내 팀 프로젝트 (그만둔 것 제외) — 홈 '나의 활동' · 준비도 · 내 정보 '참여 중인 프로젝트'
+  ///  - 팀원: 팀장이 내 신청을 수락했을 때
+  ///  - 팀장: 내 모집 글의 모집이 끝났을 때 (인원이 다 찼거나 직접 마감)
   List<TeamPost> get acceptedTeams => [
     for (final p in _teamPosts)
-      if (applicationFor(p.id)?.status == ApplicationStatus.accepted &&
+      if ((applicationFor(p.id)?.status == ApplicationStatus.accepted || (isMyPost(p) && p.recruitDone)) &&
           !isActivityStopped(step: 2, activityId: p.id))
         p,
   ];

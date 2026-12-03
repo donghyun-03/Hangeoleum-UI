@@ -224,6 +224,14 @@ class FirebaseBackend implements Backend {
       .doc(post.id)
       .set({...teamPostToJson(post), 'createdAt': FieldValue.serverTimestamp()});
 
+  @override
+  Future<void> updateTeamPost(TeamPost post) =>
+      _db.collection('TeamPosts').doc(post.id).set(teamPostToJson(post), SetOptions(merge: true));
+
+  @override
+  Future<void> setTeamPostStatus(String postId, {required TeamRecruitStatus status, required bool isClosed}) =>
+      _db.collection('TeamPosts').doc(postId).update({'status': status.name, 'isClosed': isClosed});
+
   // ───────────── 팀 신청 받기
   CollectionReference<Map<String, dynamic>> _applicants(String postId) =>
       _db.collection('TeamPosts').doc(postId).collection('Applications');

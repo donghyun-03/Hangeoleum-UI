@@ -191,6 +191,9 @@ Map<String, dynamic> teamPostToJson(TeamPost p) => {
       'wantedRoles': p.wantedRoles,
       'deadline': p.deadline,
       'contactLink': p.contactLink,
+      // 모집 상태: recruiting(모집 중) / full(인원 다 참) / closed(팀장이 마감)
+      'isClosed': p.isClosed,
+      'status': p.recruitStatus.name,
     };
 
 /// [createdAt] 이 있으면 "3시간 전" 같은 표시 문자열을 만들어 postedAgo 에 넣습니다.
@@ -213,6 +216,7 @@ TeamPost teamPostFromJson(String id, Map<String, dynamic> j, {DateTime? now}) {
     wantedRoles: asStringList(j['wantedRoles']),
     deadline: asStrOrNull(j['deadline']),
     contactLink: asStrOrNull(j['contactLink']),
+    isClosed: j['isClosed'] == true || j['status'] == TeamRecruitStatus.closed.name,
   );
 }
 

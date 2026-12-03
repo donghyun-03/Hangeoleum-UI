@@ -202,6 +202,18 @@ class FakeBackend implements Backend {
   }
 
   @override
+  Future<void> updateTeamPost(TeamPost post) async {
+    teamPosts[post.id] = {...?teamPosts[post.id], ...teamPostToJson(post)};
+  }
+
+  @override
+  Future<void> setTeamPostStatus(String postId, {required TeamRecruitStatus status, required bool isClosed}) async {
+    teamPosts[postId]!
+      ..['status'] = status.name
+      ..['isClosed'] = isClosed;
+  }
+
+  @override
   Future<List<Program>> loadPrograms() async => [for (final e in programs.entries) programFromJson(e.key, e.value)];
 
   @override
@@ -482,6 +494,44 @@ void main() {
     expect(await applicant.signIn('mem@a.com', '123456'), isNull);
     expect(applicant.applicationFor('post-1')?.status, ApplicationStatus.accepted);
     expect(applicant.acceptedTeams.map((p) => p.id), contains('post-1'));
+    // 로그인할 때 결과가 바뀐 걸 알게 되면 알림 + 내 신청 목록에도 결과 저장
+    expect(applicant.notices.map((n) => n.id), contains('team-post-1-accepted'));
+    expect(applicant.notices.firstWhere((n) => n.id == 'team-post-1-accepted').step, 2);
+    await settle();
+    expect(server.apps['uid-2']?['post-1']?['status'], 'accepted');
+    // 정원 2명이 다 차서 모집 완료 → 팀장 활동에도 들어감
+    expect(server.teamPosts['post-1']!['status'], 'full');
+  });
+
+  test('모집 상태: 팀장이 마감하면 서버에 남고, 팀장 홈 활동에 들어간다 · 새로고침하면 결과가 바로 보인다', () async {
+    final server = FakeBackend();
+    final leader = AppState()..backend = server;
+    await leader.signUp(email: 'l@l.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '팀장'));
+    const post = TeamPost(
+      id: 'post-9', category: '스터디', title: '토익 스터디', desc: '같이', current: 1, max: 4,
+      weeks: 4, perWeek: 1, mode: '온라인', leaderId: 'uid-1', postedAgo: '방금 전',
+    );
+    leader.addTeamPost(post);
+    expect(leader.acceptedTeams.map((p) => p.id), isNot(contains('post-9')), reason: '모집 중에는 아직 활동 아님');
+    leader.setTeamPostClosed('post-9', true);
+    await settle();
+    expect(server.teamPosts['post-9']!['status'], 'closed');
+    expect(teamPostFromJson('post-9', server.teamPosts['post-9']!).isClosed, isTrue, reason: '다시 불러와도 마감 유지');
+    expect(leader.acceptedTeams.map((p) => p.id), contains('post-9'));
+    leader.setTeamPostClosed('post-9', false);
+    await settle();
+    expect(server.teamPosts['post-9']!['status'], 'recruiting');
+
+    // 신청자: 로그인해 둔 채로 팀장이 수락 → STEP 2 새로고침하면 바로 반영
+    final applicant = AppState()..backend = server;
+    leader.logout();
+    await applicant.signUp(email: 'a@a.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '신청'));
+    applicant.applyTeam(TeamApplication(postId: 'post-9', role: '상관없어요', availableTime: '주말', message: '함께해요'));
+    await settle();
+    server.applicants['post-9']!['uid-2']!['status'] = 'rejected'; // 팀장이 다른 기기에서 거절
+    await applicant.refreshTeams();
+    expect(applicant.applicationFor('post-9')?.status, ApplicationStatus.rejected);
+    expect(applicant.notices.first.title, contains('아쉽게 마감'));
   });
 
   test('자동 로그인을 끄고 로그인했으면 다음 실행 때 로그인 화면에 머문다', () async {

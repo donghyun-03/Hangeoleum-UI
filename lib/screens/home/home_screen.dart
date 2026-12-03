@@ -198,16 +198,11 @@ class _YouthHome extends StatelessWidget {
       );
     }
 
-    // STEP 2: 신청한 프로젝트가 승인되면 홈에 표시합니다.
+    // STEP 2: 내 팀 프로젝트를 홈에 표시합니다. (서버 글 포함, AppState.acceptedTeams)
+    //  - 팀원: 팀장이 내 신청을 수락했을 때
+    //  - 팀장: 내 모집 글의 모집이 끝났을 때 (인원이 다 찼거나 직접 마감)
     // 승인 여부와 활동 완료 여부는 별도로 관리합니다.
-    for (final post in mockTeamPosts) {
-      final application = state.applicationFor(post.id);
-
-      if (application == null ||
-          application.status != ApplicationStatus.accepted) {
-        continue;
-      }
-
+    for (final post in state.acceptedTeams) {
       final done = state.isHomeActivityDone(
         step: 2,
         activityId: post.id,
@@ -219,6 +214,7 @@ class _YouthHome extends StatelessWidget {
           step: 2,
           title: post.title,
           detail: [
+            if (state.isMyPost(post)) '팀장',
             post.category,
             '${post.weeks}주',
             '주 ${post.perWeek}회',

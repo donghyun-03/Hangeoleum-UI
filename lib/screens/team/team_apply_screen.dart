@@ -593,10 +593,7 @@ class _PostSummary extends StatelessWidget {
             children: [
               Text(p.category, style: AppText.caption.copyWith(fontSize: 11)),
               const SizedBox(width: 6),
-              TagBadge(
-                p.isFull ? '모집 완료' : '모집 중 ${p.current}/${p.max}명',
-                tone: p.isFull ? BadgeTone.gray : BadgeTone.green,
-              ),
+              TagBadge(p.recruitLabel, tone: p.isFull ? BadgeTone.gray : BadgeTone.green),
             ],
           ),
           const SizedBox(height: 6),
