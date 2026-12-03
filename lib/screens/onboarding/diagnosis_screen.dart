@@ -412,7 +412,8 @@ class _FreeTextInput extends StatelessWidget {
   }
 }
 
-/// 이름 칩 (관심 기업 등) — 누르면 입력칸에 넣고, 다시 누르면 뺍니다. 여러 개는 쉼표로 이어 적어요.
+/// 이름 칩 (관심 기업 등) — 한 곳만 골라요. 누르면 입력칸을 그 이름으로 바꾸고, 다시 누르면 비웁니다.
+/// (준비도 기준이 기업 하나라서 여러 개는 고를 수 없어요)
 /// 입력칸에 직접 적는 것도 그대로 됩니다. (진단 채팅 · 내 기준 바꾸기에서 같이 씀)
 class NameSuggestionChips extends StatelessWidget {
   const NameSuggestionChips({
@@ -426,16 +427,8 @@ class NameSuggestionChips extends StatelessWidget {
   final List<String> names;
   final bool dark;
 
-  List<String> get _picked => controller.text
-      .split(',')
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
-
   void _toggle(String name) {
-    final picked = _picked;
-    picked.contains(name) ? picked.remove(name) : picked.add(name);
-    final text = picked.join(', ');
+    final text = controller.text.trim() == name ? '' : name;
     controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -447,13 +440,13 @@ class NameSuggestionChips extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final picked = _picked;
+        final picked = controller.text.trim();
         return ChipWrap(
           children: [
             for (final n in names)
               SelectChip(
                 label: n,
-                selected: picked.contains(n),
+                selected: picked == n,
                 dark: dark,
                 onTap: () => _toggle(n),
               ),
