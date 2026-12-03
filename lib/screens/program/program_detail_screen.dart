@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
+import '../../router/main_tabs.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -95,12 +96,16 @@ class ProgramDetailScreen extends StatelessWidget {
                   // 추가 버튼은 내용만큼만, 신청 버튼이 남은 폭을 다 씀
                   if (homeAddable) ...[
                     AppButton(
-                      label: inHome ? '추가됨' : '활동 추가',
-                      icon: inHome ? Icons.check : Icons.add,
+                      // 추가하면 '홈으로' 버튼으로 바뀌어요 (누르면 홈 나의 활동으로)
+                      label: inHome ? '홈으로' : '활동 추가',
+                      icon: inHome ? Icons.home_outlined : Icons.add,
                       expand: false,
                       variant: ButtonVariant.outline,
                       onPressed: inHome
-                          ? null
+                          ? () {
+                              Navigator.popUntil(context, (r) => r.isFirst);
+                              context.read<MainTabs>().go(MainTab.home);
+                            }
                           : () {
                               state.addHomeOpportunity(
                                 id: programId,

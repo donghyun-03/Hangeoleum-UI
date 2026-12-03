@@ -412,6 +412,18 @@ class _ActivityRow extends StatelessWidget {
   final _HomeActivity activity;
   final bool showStep;
 
+  /// 줄을 누르면 상세: STEP 1 미션 상세 · STEP 2 팀 모집글 · STEP 3·4 프로그램 상세
+  void _openDetail(BuildContext context) {
+    switch (activity.step) {
+      case 1:
+        AppNav.toMissionDetail(context, activity.id);
+      case 2:
+        AppNav.toTeamApply(context, activity.id);
+      default:
+        AppNav.toProgramDetail(context, activity.id);
+    }
+  }
+
   /// 완료 체크 → "활동을 기록할까요?" → 예: 활동 이름이 제목에 들어간 기록 쓰기로 이동
   /// (완료 취소일 때는 묻지 않아요)
   Future<void> _toggleDone(BuildContext context) async {
@@ -484,7 +496,9 @@ class _ActivityRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Column(
+            child: InkWell(
+              onTap: () => _openDetail(context),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -527,6 +541,7 @@ class _ActivityRow extends StatelessWidget {
                   ],
                 ),
               ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
