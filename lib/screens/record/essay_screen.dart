@@ -14,8 +14,9 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'saved_essays_screen.dart';
+import '../../data/job_catalog.dart';
 
-const _jobChips = ['서비스 기획', '데이터 분석', '개발', '마케팅', '디자인', '사무 행정'];
+const _companyTypes = ['스타트업', '중소기업', '중견기업', '대기업', '공기업·공공기관', '아직 고민 중이에요'];
 const _stepLabels = ['목표', '활동 고르기', '자소서'];
 const _limits = [300, 500, 800, 1000];
 
@@ -28,10 +29,10 @@ class EssayScreen extends StatefulWidget {
 
 class _EssayScreenState extends State<EssayScreen> {
   int _step = 0;
-  // TODO: 회원 정보에 희망 기업·직무가 생기면 여기에 미리 채우기
   final _company = TextEditingController();
   final _job = TextEditingController();
-  String _companyType = companyTypes.last;
+  String _companyType = _companyTypes.last;
+  bool _showJobs = false;
 
   // ② 활동 고르기
   Recommendation? _rec;
@@ -42,7 +43,14 @@ class _EssayScreenState extends State<EssayScreen> {
   final _customQuestion = TextEditingController(); // 회사 문항 직접 입력 (있으면 이걸 써요)
   int _limit = 500;
   Essay? _essay;
-  ({String question, String? questionKey, int limit, List<String> picked, EssayTarget target})? _written; // 마지막으로 쓴 조건
+  ({
+    String question,
+    String? questionKey,
+    int limit,
+    List<String> picked,
+    EssayTarget target,
+  })?
+  _written; // 마지막으로 쓴 조건
   Essay? _savedOf; // 마지막으로 저장한 글 (지금 글과 같으면 저장된 상태)
   String? _savedId; // 그 글의 저장 id (다시 쓴 글은 새 글로 따로 저장돼요)
   final Map<String, TextEditingController> _answers = {}; // AI 질문 → 답
@@ -50,24 +58,54 @@ class _EssayScreenState extends State<EssayScreen> {
   bool _loading = false;
   String? _error;
 
-  EssayTarget get _target => EssayTarget(
-    company: _company.text.trim(),
-    job: _job.text.trim(),
-    companyType: _companyType,
-    interests: context.read<AppState>().user.interests,
-  );
+  EssayTarget get _target {
+    final state = context.read<AppState>();
+    final diagInterests = state.effectiveDiagnosis.interests;
+    final interests = diagInterests.isNotEmpty
+        ? diagInterests
+        : state.user.interests;
 
-  String get _question => _customQuestion.text.trim().isNotEmpty ? _customQuestion.text.trim() : essayQuestions[_questionKey]!;
+    return EssayTarget(
+      company: _company.text.trim(),
+      job: _job.text.trim(),
+      companyType: _companyType,
+      interests: interests,
+    );
+  }
+
+  String get _question => _customQuestion.text.trim().isNotEmpty
+      ? _customQuestion.text.trim()
+      : essayQuestions[_questionKey]!;
 
   /// 글을 쓴 뒤 문항·글자 수·활동을 바꿨는지
   bool get _changed {
     final w = _written;
-    return w != null && (w.question != _question || w.limit != _limit || w.picked.join() != _picked.join());
+    return w != null &&
+        (w.question != _question ||
+            w.limit != _limit ||
+            w.picked.join() != _picked.join());
   }
 
   @override
   void initState() {
     super.initState();
+    final diag = context.read<AppState>().effectiveDiagnosis;
+
+    final company = diag.targetCompanyName;
+    if (company != null && company.isNotEmpty) {
+      _company.text = company;
+    }
+
+    final job = diag.targetJobName;
+    if (job != null && job.isNotEmpty) {
+      _job.text = job;
+    }
+
+    final pref = diag.companyPreference;
+    if (pref != null && _companyTypes.contains(pref)) {
+      _companyType = pref;
+    }
+
     for (final c in [_job, _company, _customQuestion]) {
       c.addListener(() => setState(() {}));
     }
@@ -85,7 +123,10 @@ class _EssayScreenState extends State<EssayScreen> {
   }
 
   // 답을 적으면 '답 넣고 다시 쓰기' 버튼이 바로 보이게 다시 그려요
-  TextEditingController _answerOf(String q) => _answers.putIfAbsent(q, () => TextEditingController()..addListener(() => setState(() {})));
+  TextEditingController _answerOf(String q) => _answers.putIfAbsent(
+    q,
+    () => TextEditingController()..addListener(() => setState(() {})),
+  );
 
   /// AI 를 부르는 곳은 모두 여기를 거쳐요 (로딩·오류 표시를 한 곳에서)
   Future<void> _run(Future<void> Function() job) async {
@@ -96,7 +137,9 @@ class _EssayScreenState extends State<EssayScreen> {
     try {
       await job();
     } catch (e) {
-      if (mounted) setState(() => _error = 'AI가 답하지 못했어요. 잠시 뒤 다시 눌러 주세요. ($e)');
+      if (mounted) {
+        setState(() => _error = 'AI가 답하지 못했어요. 잠시 뒤 다시 눌러 주세요. ($e)');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -126,14 +169,33 @@ class _EssayScreenState extends State<EssayScreen> {
         for (final r in records)
           if (r.id == id) r,
     ];
-    final answers = withAnswers ? {for (final e in _answers.entries) e.key: e.value.text} : const <String, String>{};
-    final question = _question, limit = _limit, ids = [..._picked], target = _target;
-    final questionKey = _customQuestion.text.trim().isEmpty ? _questionKey : null;
-    final essay = await essayService.write(target, picked, question: question, limit: limit, answers: answers);
+    final answers = withAnswers
+        ? {for (final e in _answers.entries) e.key: e.value.text}
+        : const <String, String>{};
+    final question = _question,
+        limit = _limit,
+        ids = [..._picked],
+        target = _target;
+    final questionKey = _customQuestion.text.trim().isEmpty
+        ? _questionKey
+        : null;
+    final essay = await essayService.write(
+      target,
+      picked,
+      question: question,
+      limit: limit,
+      answers: answers,
+    );
     if (!mounted) return;
     setState(() {
       _essay = essay;
-      _written = (question: question, questionKey: questionKey, limit: limit, picked: ids, target: target);
+      _written = (
+        question: question,
+        questionKey: questionKey,
+        limit: limit,
+        picked: ids,
+        target: target,
+      );
       _savedId = null;
       for (final c in _answers.values) {
         c.dispose();
@@ -142,7 +204,9 @@ class _EssayScreenState extends State<EssayScreen> {
     });
   });
 
-  void _toggle(String id) => setState(() => _picked.contains(id) ? _picked.remove(id) : _picked.add(id));
+  void _toggle(String id) => setState(
+    () => _picked.contains(id) ? _picked.remove(id) : _picked.add(id),
+  );
 
   void _move(String id, int by) => setState(() {
     final i = _picked.indexOf(id), j = i + by;
@@ -163,31 +227,33 @@ class _EssayScreenState extends State<EssayScreen> {
     final used = essay.usedIds.toSet();
     final now = DateTime.now();
     final id = _savedId ?? 'essay-${now.microsecondsSinceEpoch}';
-    state.saveEssay(SavedEssay(
-      id: id,
-      createdAt: now,
-      company: w.target.company,
-      job: w.target.job,
-      companyType: w.target.companyType,
-      interests: w.target.interests,
-      question: w.question,
-      questionKey: w.questionKey,
-      limit: w.limit,
-      title: essay.title,
-      body: essay.body,
-      sources: [
-        for (final rid in w.picked)
-          if (state.recordById(rid) case final r?)
-            EssaySource(
-              recordId: r.id,
-              title: r.title,
-              date: r.date,
-              step: r.step,
-              // AI 가 쓴 활동 id 를 안 알려 주면 고른 활동을 모두 쓴 것으로 봐요
-              used: used.isEmpty || used.contains(r.id),
-            ),
-      ],
-    ));
+    state.saveEssay(
+      SavedEssay(
+        id: id,
+        createdAt: now,
+        company: w.target.company,
+        job: w.target.job,
+        companyType: w.target.companyType,
+        interests: w.target.interests,
+        question: w.question,
+        questionKey: w.questionKey,
+        limit: w.limit,
+        title: essay.title,
+        body: essay.body,
+        sources: [
+          for (final rid in w.picked)
+            if (state.recordById(rid) case final r?)
+              EssaySource(
+                recordId: r.id,
+                title: r.title,
+                date: r.date,
+                step: r.step,
+                // AI 가 쓴 활동 id 를 안 알려 주면 고른 활동을 모두 쓴 것으로 봐요
+                used: used.isEmpty || used.contains(r.id),
+              ),
+        ],
+      ),
+    );
     setState(() {
       _savedOf = essay;
       _savedId = id;
@@ -204,9 +270,18 @@ class _EssayScreenState extends State<EssayScreen> {
         title: const Text('저장하지 않은 자기소개서가 있어요'),
         content: const Text('나가면 지금 쓴 글이 사라져요.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'leave'), child: const Text('그냥 나가기')),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('저장하고 나가기')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'leave'),
+            child: const Text('그냥 나가기'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'save'),
+            child: const Text('저장하고 나가기'),
+          ),
         ],
       ),
     );
@@ -232,7 +307,9 @@ class _EssayScreenState extends State<EssayScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.paper,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+      ),
       builder: (_) => _QuickRecordSheet(gap: gap),
     );
     if (added == true && mounted) {
@@ -260,7 +337,10 @@ class _EssayScreenState extends State<EssayScreen> {
                 label: Text('${state.essays.length}'),
                 child: const Icon(Icons.folder_outlined),
               ),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedEssaysScreen())),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SavedEssaysScreen()),
+              ),
             ),
           ],
         ),
@@ -270,7 +350,8 @@ class _EssayScreenState extends State<EssayScreen> {
           children: [
             _StepHeader(step: _step),
             const SizedBox(height: 16),
-            if (essayService is FallbackEssayService) const TodoBox('지금은 AI 키 없이 실행 중이라 예시로만 채워져요.'),
+            if (essayService is FallbackEssayService)
+              const TodoBox('지금은 AI 키 없이 실행 중이라 예시로만 채워져요.'),
             ...switch (_step) {
               0 => _goalStep(),
               1 => _pickStep(state.records),
@@ -284,16 +365,33 @@ class _EssayScreenState extends State<EssayScreen> {
   }
 
   Widget _bottom(AppState state) {
-    if (_loading) return AppButton(label: _step == 2 ? 'AI가 자소서를 쓰는 중…' : 'AI가 추천하는 중…', onPressed: null);
+    if (_loading) {
+      return AppButton(
+        label: _step == 2 ? 'AI가 자소서를 쓰는 중…' : 'AI가 추천하는 중…',
+        onPressed: null,
+      );
+    }
     final essay = _essay;
     return switch (_step) {
-      0 => AppButton(label: '다음: AI 추천 받기', onPressed: _target.focus.isEmpty || state.records.isEmpty ? null : _recommend),
-      1 => AppButton(label: '다음: 문항 고르기 (${_picked.length}개)', onPressed: _picked.isEmpty ? null : () => setState(() => _step = 2)),
+      0 => AppButton(
+        label: '다음: AI 추천 받기',
+        onPressed: _target.focus.isEmpty || state.records.isEmpty
+            ? null
+            : _recommend,
+      ),
+      1 => AppButton(
+        label: '다음: 문항 고르기 (${_picked.length}개)',
+        onPressed: _picked.isEmpty ? null : () => setState(() => _step = 2),
+      ),
       _ => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (essay != null && _answers.values.any((c) => c.text.trim().isNotEmpty)) ...[
-            AppButton(label: '답 넣고 다시 쓰기', onPressed: () => _write(withAnswers: true)),
+          if (essay != null &&
+              _answers.values.any((c) => c.text.trim().isNotEmpty)) ...[
+            AppButton(
+              label: '답 넣고 다시 쓰기',
+              onPressed: () => _write(withAnswers: true),
+            ),
             const SizedBox(height: 8),
           ],
           AppButton(
@@ -303,7 +401,9 @@ class _EssayScreenState extends State<EssayScreen> {
                 ? '이 조건으로 다시 쓰기'
                 : '다시 쓰기',
             icon: Icons.edit_note,
-            variant: essay != null && !_changed ? ButtonVariant.outline : ButtonVariant.primary,
+            variant: essay != null && !_changed
+                ? ButtonVariant.outline
+                : ButtonVariant.primary,
             onPressed: _write,
           ),
         ],
@@ -321,18 +421,66 @@ class _EssayScreenState extends State<EssayScreen> {
     const SizedBox(height: 6),
     LabeledField(controller: _company, hint: '예: 카카오, 한국전력공사'),
     const SizedBox(height: 16),
-    Text('지원 직무', style: AppText.caption),
+    Row(
+      children: [
+        Expanded(child: Text('지원 직무', style: AppText.caption)),
+        if (_job.text.trim().isNotEmpty)
+          TextButton(
+            onPressed: () => _job.clear(),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('선택 해제'),
+          ),
+      ],
+    ),
     const SizedBox(height: 6),
     LabeledField(controller: _job, hint: '예: 서비스 기획 (아직 없으면 비워 두세요)'),
-    const SizedBox(height: 8),
-    ChipWrap(
-      children: [for (final j in _jobChips) SelectChip(label: j, selected: _job.text.trim() == j, onTap: () => _job.text = j)],
+    const SizedBox(height: 4),
+    TextButton.icon(
+      onPressed: () => setState(() => _showJobs = !_showJobs),
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(
+        _showJobs ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+        size: 18,
+      ),
+      label: Text(
+        _showJobs ? '직무 목록 접기' : '직무 목록에서 고르기',
+        style: AppText.caption.copyWith(color: AppColors.greenDark),
+      ),
     ),
+    if (_showJobs) ...[
+      const SizedBox(height: 6),
+      ChipWrap(
+        children: [
+          for (final item in kJobCatalog)
+            SelectChip(
+              label: item.name,
+              selected: _job.text.trim() == item.name,
+              onTap: () {
+                if (_job.text.trim() == item.name) {
+                  _job.clear();
+                } else {
+                  _job.text = item.name;
+                }
+              },
+            ),
+        ],
+      ),
+    ],
     if (_job.text.trim().isEmpty) ...[
       const SizedBox(height: 8),
       _Note(
         icon: Icons.info_outline,
-        text: _target.interests.isEmpty ? '직무나 관심 분야 중 하나는 있어야 추천할 수 있어요.' : '직무를 비워 두면 관심 분야(${_target.interests.join(', ')})에 맞춰 추천해요.',
+        text: _target.interests.isEmpty
+            ? '직무나 관심 분야 중 하나는 있어야 추천할 수 있어요.'
+            : '직무를 비워 두면 관심 분야(${_target.interests.join(', ')})에 맞춰 추천해요.',
         warn: _target.interests.isEmpty,
       ),
     ],
@@ -341,12 +489,20 @@ class _EssayScreenState extends State<EssayScreen> {
     const SizedBox(height: 6),
     ChipWrap(
       children: [
-        for (final c in companyTypes) SelectChip(label: c, selected: c == _companyType, onTap: () => setState(() => _companyType = c)),
+        for (final c in _companyTypes)
+          SelectChip(
+            label: c,
+            selected: c == _companyType,
+            onTap: () => setState(() => _companyType = c),
+          ),
       ],
     ),
-    if (isBlind(_companyType)) ...[
+    if (_companyType == '공기업·공공기관') ...[
       const SizedBox(height: 10),
-      const _Note(icon: Icons.visibility_off_outlined, text: '공공기관은 블라인드 채용이에요. 학교·지역 같은 정보는 빼고 만들어요.'),
+      const _Note(
+        icon: Icons.visibility_off_outlined,
+        text: '공공기관은 블라인드 채용이에요. 학교·지역 같은 정보는 빼고 만들어요.',
+      ),
     ],
   ];
 
@@ -356,7 +512,10 @@ class _EssayScreenState extends State<EssayScreen> {
     return [
       Text('넣을 활동을 골라 주세요', style: AppText.h2.copyWith(fontSize: 16)),
       const SizedBox(height: 4),
-      Text('AI 추천을 미리 체크해 뒀어요. 빼거나 더 넣어도 돼요. 2~3개가 가장 좋아요.', style: AppText.small),
+      Text(
+        'AI 추천을 미리 체크해 뒀어요. 빼거나 더 넣어도 돼요. 2~3개가 가장 좋아요.',
+        style: AppText.small,
+      ),
       const SizedBox(height: 12),
       // 부족한 경험 → 바로 기록
       if (rec != null && rec.gaps.isNotEmpty)
@@ -365,7 +524,13 @@ class _EssayScreenState extends State<EssayScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('이런 경험이 있으면 더 좋아요', style: AppText.bodyBold.copyWith(fontSize: 13, color: AppColors.amber)),
+              Text(
+                '이런 경험이 있으면 더 좋아요',
+                style: AppText.bodyBold.copyWith(
+                  fontSize: 13,
+                  color: AppColors.amber,
+                ),
+              ),
               for (final g in rec.gaps) ...[
                 const SizedBox(height: 8),
                 Row(
@@ -374,7 +539,13 @@ class _EssayScreenState extends State<EssayScreen> {
                     TagBadge(g.competency, tone: BadgeTone.amber),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(g.message, style: AppText.small.copyWith(fontSize: 12.5, color: AppColors.ink)),
+                      child: Text(
+                        g.message,
+                        style: AppText.small.copyWith(
+                          fontSize: 12.5,
+                          color: AppColors.ink,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -400,7 +571,9 @@ class _EssayScreenState extends State<EssayScreen> {
           foregroundColor: AppColors.muted,
           minimumSize: const Size.fromHeight(44),
           side: const BorderSide(color: AppColors.dim),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
         ),
       ),
     ];
@@ -430,7 +603,10 @@ class _EssayScreenState extends State<EssayScreen> {
             child: on
                 ? Text(
                     '${order + 1}',
-                    style: AppText.caption.copyWith(color: AppColors.paper, fontWeight: FontWeight.w700),
+                    style: AppText.caption.copyWith(
+                      color: AppColors.paper,
+                      fontWeight: FontWeight.w700,
+                    ),
                   )
                 : null,
           ),
@@ -441,7 +617,12 @@ class _EssayScreenState extends State<EssayScreen> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(r.title, style: AppText.bodyBold.copyWith(fontSize: 13.5))),
+                    Expanded(
+                      child: Text(
+                        r.title,
+                        style: AppText.bodyBold.copyWith(fontSize: 13.5),
+                      ),
+                    ),
                     if (recommended) const TagBadge('AI 추천'),
                   ],
                 ),
@@ -453,7 +634,11 @@ class _EssayScreenState extends State<EssayScreen> {
                 // 고른 활동에는 보완 팁을 보여 줘요 (추천 밖이면 노란색으로 더 눈에 띄게)
                 if (on && a != null && a.tip.isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  _Note(icon: Icons.lightbulb_outline, text: a.tip, warn: !recommended),
+                  _Note(
+                    icon: Icons.lightbulb_outline,
+                    text: a.tip,
+                    warn: !recommended,
+                  ),
                 ],
               ],
             ),
@@ -461,11 +646,17 @@ class _EssayScreenState extends State<EssayScreen> {
           if (on && _picked.length > 1)
             Column(
               children: [
-                _MoveButton(icon: Icons.keyboard_arrow_up, tooltip: '${r.title} 앞으로', onTap: order == 0 ? null : () => _move(r.id, -1)),
+                _MoveButton(
+                  icon: Icons.keyboard_arrow_up,
+                  tooltip: '${r.title} 앞으로',
+                  onTap: order == 0 ? null : () => _move(r.id, -1),
+                ),
                 _MoveButton(
                   icon: Icons.keyboard_arrow_down,
                   tooltip: '${r.title} 뒤로',
-                  onTap: order == _picked.length - 1 ? null : () => _move(r.id, 1),
+                  onTap: order == _picked.length - 1
+                      ? null
+                      : () => _move(r.id, 1),
                 ),
               ],
             ),
@@ -488,7 +679,8 @@ class _EssayScreenState extends State<EssayScreen> {
           for (final q in essayQuestions.keys)
             SelectChip(
               label: q,
-              selected: _customQuestion.text.trim().isEmpty && q == _questionKey,
+              selected:
+                  _customQuestion.text.trim().isEmpty && q == _questionKey,
               onTap: () => setState(() {
                 _questionKey = q;
                 _customQuestion.clear();
@@ -497,26 +689,43 @@ class _EssayScreenState extends State<EssayScreen> {
         ],
       ),
       const SizedBox(height: 8),
-      LabeledField(controller: _customQuestion, hint: '회사 문항이 있으면 그대로 붙여 넣어 주세요 (선택)', maxLines: 2),
+      LabeledField(
+        controller: _customQuestion,
+        hint: '회사 문항이 있으면 그대로 붙여 넣어 주세요 (선택)',
+        maxLines: 2,
+      ),
       const SizedBox(height: 4),
       Text(_question, style: AppText.caption),
       const SizedBox(height: 14),
       Text('글자 수 (공백 포함)', style: AppText.caption),
       const SizedBox(height: 6),
       ChipWrap(
-        children: [for (final n in _limits) SelectChip(label: '$n자', selected: n == _limit, onTap: () => setState(() => _limit = n))],
+        children: [
+          for (final n in _limits)
+            SelectChip(
+              label: '$n자',
+              selected: n == _limit,
+              onTap: () => setState(() => _limit = n),
+            ),
+        ],
       ),
       const SizedBox(height: 16),
       if (essay == null)
         AppCard(
           color: AppColors.soft,
-          child: Text('문항과 글자 수를 고르고 아래 "자기소개서 쓰기"를 눌러 주세요.', style: AppText.small),
+          child: Text(
+            '문항과 글자 수를 고르고 아래 "자기소개서 쓰기"를 눌러 주세요.',
+            style: AppText.small,
+          ),
         )
       else ...[
         if (_changed)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text('조건을 바꿨어요. 아래 글은 ${_written!.limit}자로 쓴 이전 글이에요.', style: AppText.caption.copyWith(color: AppColors.amber)),
+            child: Text(
+              '조건을 바꿨어요. 아래 글은 ${_written!.limit}자로 쓴 이전 글이에요.',
+              style: AppText.caption.copyWith(color: AppColors.amber),
+            ),
           ),
         AppCard(
           child: Column(
@@ -527,7 +736,11 @@ class _EssayScreenState extends State<EssayScreen> {
                   Expanded(
                     child: Text(
                       '${essay.length}/${_written!.limit}자',
-                      style: AppText.caption.copyWith(color: essay.length > _written!.limit ? AppColors.red : AppColors.greenDark),
+                      style: AppText.caption.copyWith(
+                        color: essay.length > _written!.limit
+                            ? AppColors.red
+                            : AppColors.greenDark,
+                      ),
                     ),
                   ),
                   TextButton.icon(
@@ -543,23 +756,41 @@ class _EssayScreenState extends State<EssayScreen> {
                         ? () {
                             final id = _save();
                             if (id == null) return;
-                            showToast(context, '자기소개서를 저장했어요. 오른쪽 위 폴더에서 볼 수 있어요.');
+                            showToast(
+                              context,
+                              '자기소개서를 저장했어요. 오른쪽 위 폴더에서 볼 수 있어요.',
+                            );
                           }
                         : null,
-                    icon: Icon(_unsaved ? Icons.bookmark_add_outlined : Icons.bookmark_added, size: 16),
+                    icon: Icon(
+                      _unsaved
+                          ? Icons.bookmark_add_outlined
+                          : Icons.bookmark_added,
+                      size: 16,
+                    ),
                     label: Text(_unsaved ? '저장' : '저장됨'),
                   ),
                 ],
               ),
-              if (essay.title.isNotEmpty) Text(essay.title, style: AppText.bodyBold),
+              if (essay.title.isNotEmpty)
+                Text(essay.title, style: AppText.bodyBold),
               const SizedBox(height: 8),
-              SelectableText(essay.body, style: AppText.body.copyWith(height: 1.7)),
+              SelectableText(
+                essay.body,
+                style: AppText.body.copyWith(height: 1.7),
+              ),
               if (essay.usedIds.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: [for (final id in essay.usedIds) TagBadge('근거 · ${titles[id] ?? id}', tone: BadgeTone.gray)],
+                  children: [
+                    for (final id in essay.usedIds)
+                      TagBadge(
+                        '근거 · ${titles[id] ?? id}',
+                        tone: BadgeTone.gray,
+                      ),
+                  ],
                 ),
               ],
             ],
@@ -573,10 +804,19 @@ class _EssayScreenState extends State<EssayScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('이걸 알려 주면 더 좋아져요', style: AppText.bodyBold.copyWith(fontSize: 13)),
+                Text(
+                  '이걸 알려 주면 더 좋아져요',
+                  style: AppText.bodyBold.copyWith(fontSize: 13),
+                ),
                 for (final q in essay.questions) ...[
                   const SizedBox(height: 10),
-                  Text(q, style: AppText.small.copyWith(fontSize: 12.5, color: AppColors.ink)),
+                  Text(
+                    q,
+                    style: AppText.small.copyWith(
+                      fontSize: 12.5,
+                      color: AppColors.ink,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   LabeledField(controller: _answerOf(q), hint: '짧게 적어도 돼요'),
                 ],
@@ -585,7 +825,11 @@ class _EssayScreenState extends State<EssayScreen> {
           ),
       ],
       const SizedBox(height: 8),
-      AppButton(label: '활동 다시 고르기', variant: ButtonVariant.ghost, onPressed: () => setState(() => _step = 1)),
+      AppButton(
+        label: '활동 다시 고르기',
+        variant: ButtonVariant.ghost,
+        onPressed: () => setState(() => _step = 1),
+      ),
     ];
   }
 }
@@ -599,7 +843,13 @@ class _StepHeader extends StatelessWidget {
     return Row(
       children: [
         for (final (i, label) in _stepLabels.indexed) ...[
-          if (i > 0) Expanded(child: Container(height: 1, color: i <= step ? AppColors.green : AppColors.line)),
+          if (i > 0)
+            Expanded(
+              child: Container(
+                height: 1,
+                color: i <= step ? AppColors.green : AppColors.line,
+              ),
+            ),
           Column(
             children: [
               CircleAvatar(
@@ -607,11 +857,19 @@ class _StepHeader extends StatelessWidget {
                 backgroundColor: i <= step ? AppColors.green : AppColors.soft,
                 child: Text(
                   '${i + 1}',
-                  style: AppText.caption.copyWith(color: i <= step ? AppColors.paper : AppColors.subtle, fontWeight: FontWeight.w700),
+                  style: AppText.caption.copyWith(
+                    color: i <= step ? AppColors.paper : AppColors.subtle,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
-              Text(label, style: AppText.caption.copyWith(color: i == step ? AppColors.ink : AppColors.subtle)),
+              Text(
+                label,
+                style: AppText.caption.copyWith(
+                  color: i == step ? AppColors.ink : AppColors.subtle,
+                ),
+              ),
             ],
           ),
         ],
@@ -635,7 +893,10 @@ class _Note extends StatelessWidget {
         Icon(icon, size: 15, color: fg),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(text, style: AppText.small.copyWith(fontSize: 12, color: fg)),
+          child: Text(
+            text,
+            style: AppText.small.copyWith(fontSize: 12, color: fg),
+          ),
         ),
       ],
     );
@@ -643,7 +904,11 @@ class _Note extends StatelessWidget {
 }
 
 class _MoveButton extends StatelessWidget {
-  const _MoveButton({required this.icon, required this.tooltip, required this.onTap});
+  const _MoveButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
@@ -708,9 +973,11 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
         ActivityRecord(
           id: 'rec-${now.microsecondsSinceEpoch}',
           step: state.user.currentStep,
-          title: r.title ?? (first.length > 24 ? first.substring(0, 24) : first),
+          title:
+              r.title ?? (first.length > 24 ? first.substring(0, 24) : first),
           // YYYY-MM-DD (예: 2026-10-16)
-          date: '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+          date:
+              '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
           raw: text,
           star: r.star!,
         ),
@@ -730,20 +997,41 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
   Widget build(BuildContext context) {
     final gap = widget.gap;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(gap == null ? '경험 추가하기' : '${gap.competency} 경험 기록하기', style: AppText.h2.copyWith(fontSize: 16)),
+          Text(
+            gap == null ? '경험 추가하기' : '${gap.competency} 경험 기록하기',
+            style: AppText.h2.copyWith(fontSize: 16),
+          ),
           const SizedBox(height: 4),
-          Text(gap?.message ?? '자소서에 쓰고 싶은 경험을 편하게 적어 주세요.', style: AppText.small),
-          if (_question != null) ...[const SizedBox(height: 10), _Note(icon: Icons.help_outline, text: 'AI가 궁금해해요: $_question')],
+          Text(
+            gap?.message ?? '자소서에 쓰고 싶은 경험을 편하게 적어 주세요.',
+            style: AppText.small,
+          ),
+          if (_question != null) ...[
+            const SizedBox(height: 10),
+            _Note(icon: Icons.help_outline, text: 'AI가 궁금해해요: $_question'),
+          ],
           const SizedBox(height: 12),
-          LabeledField(controller: _text, hint: '예) 4명이 팀으로 공모전에 나가 내가 화면 설계를 맡음. 30팀 중 3등.', maxLines: 5),
+          LabeledField(
+            controller: _text,
+            hint: '예) 4명이 팀으로 공모전에 나가 내가 화면 설계를 맡음. 30팀 중 3등.',
+            maxLines: 5,
+          ),
           ErrorText(_error),
           const SizedBox(height: 12),
-          AppButton(label: _loading ? 'AI가 정리하는 중…' : 'AI로 정리해서 추가', onPressed: _loading ? null : _save),
+          AppButton(
+            label: _loading ? 'AI가 정리하는 중…' : 'AI로 정리해서 추가',
+            onPressed: _loading ? null : _save,
+          ),
         ],
       ),
     );
