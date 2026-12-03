@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
+import '../../models/team_models.dart';
 import '../../router/routes.dart';
 import '../record/record_write_screen.dart';
 import '../../state/app_state.dart';
@@ -198,11 +199,11 @@ class _YouthHome extends StatelessWidget {
       );
     }
 
-    // STEP 2: 내 팀 프로젝트를 홈에 표시합니다. (서버 글 포함, AppState.acceptedTeams)
+    // STEP 2: 내 팀 프로젝트를 홈에 표시합니다. (서버 글 포함, AppState.homeTeams)
     //  - 팀원: 팀장이 내 신청을 수락했을 때
-    //  - 팀장: 내 모집 글의 모집이 끝났을 때 (인원이 다 찼거나 직접 마감)
+    //  - 팀장: 내 모집 글은 모집 중이어도 바로 (모집 상태를 같이 보여 줌)
     // 승인 여부와 활동 완료 여부는 별도로 관리합니다.
-    for (final post in state.acceptedTeams) {
+    for (final post in state.homeTeams) {
       final done = state.isHomeActivityDone(
         step: 2,
         activityId: post.id,
@@ -214,7 +215,7 @@ class _YouthHome extends StatelessWidget {
           step: 2,
           title: post.title,
           detail: [
-            if (state.isMyPost(post)) '팀장',
+            if (state.isMyPost(post)) '팀장 · ${post.recruitLabel}',
             post.category,
             '${post.weeks}주',
             '주 ${post.perWeek}회',

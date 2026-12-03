@@ -1128,6 +1128,7 @@ class AppState extends ChangeNotifier {
   /// 팀장이 볼 수 있게 글 아래(TeamPosts/{postId}/Applications/{uid})에 함께 저장합니다.
   /// 이미 수락·거절된 신청을 고치면 상태는 그대로 두고 내 목록만 고쳐요. (팀장 결정은 바꿀 수 없음)
   void applyTeam(TeamApplication a) {
+    if (teamPostById(a.postId)?.isFull ?? false) return; // 모집이 끝난 팀은 신청·수정 불가
     final prevStatus =
         applicationFor(a.postId)?.status ?? ApplicationStatus.pending;
     final decided = prevStatus != ApplicationStatus.pending;
@@ -1152,6 +1153,7 @@ class AppState extends ChangeNotifier {
   }
 
   void cancelTeamApplication(String postId) {
+    if (teamPostById(postId)?.isFull ?? false) return; // 모집이 끝난 팀은 취소 불가
     _applications.removeWhere((x) => x.postId == postId);
     _push((b, uid) => b.deleteTeamApplication(uid, postId));
     _push((b, uid) => b.withdrawApplication(postId, uid));
@@ -1410,7 +1412,15 @@ class AppState extends ChangeNotifier {
   /// "다음 단계로 바꿀까요?"를 '아직이요'로 미룬 날짜
   DateTime? _stageAskSnoozedAt;
 
-  /// 내 팀 프로젝트 (그만둔 것 제외) — 홈 '나의 활동' · 준비도 · 내 정보 '참여 중인 프로젝트'
+  /// 홈 '나의 활동'에 보일 팀: 내가 팀장인 글(모집 중이어도) + 수락된 팀 (그만둔 것 제외)
+  List<TeamPost> get homeTeams => [
+    for (final p in _teamPosts)
+      if ((isMyPost(p) || applicationFor(p.id)?.status == ApplicationStatus.accepted) &&
+          !isActivityStopped(step: 2, activityId: p.id))
+        p,
+  ];
+
+  /// 내 팀 프로젝트 (그만둔 것 제외) — 준비도 · 내 정보 '참여 중인 프로젝트'
   ///  - 팀원: 팀장이 내 신청을 수락했을 때
   ///  - 팀장: 내 모집 글의 모집이 끝났을 때 (인원이 다 찼거나 직접 마감)
   List<TeamPost> get acceptedTeams => [
