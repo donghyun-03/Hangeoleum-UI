@@ -521,6 +521,7 @@ class AppState extends ChangeNotifier {
       ids.clear();
     }
     _homeAddedOpportunityIds.clear();
+    _homeDoneAt.clear();
     _teamPosts
       ..clear()
       ..addAll(mockTeamPosts);
@@ -541,9 +542,13 @@ class AppState extends ChangeNotifier {
           m.id: MissionProgress(status: m.status, due: m.due),
     },
     missionDoneLog: [..._missionDoneLog],
+    doneAt: {..._homeDoneAt},
   );
 
   void _applyHome(HomeProgress h) {
+    _homeDoneAt
+      ..clear()
+      ..addAll(h.doneAt);
     for (final step in const [2, 3, 4]) {
       _completedHomeActivityIds[step] = {...?h.completed[step]};
       _stoppedActivityIds[step] = {...?h.stopped[step]};
@@ -989,16 +994,55 @@ class AppState extends ChangeNotifier {
     ];
   }
 
-  List<DoneMission> _myDoneMissions() => [
-    for (final m in _missions.where((m) => m.status == MissionStatus.done))
-      DoneMission(
-        step: 1,
-        title: m.title,
-        category: m.category,
-        minutes: m.minutes,
-        doneAt: m.due ?? DateTime.now(),
-      ),
-  ];
+  /// 내 활동에서 완료 체크를 풀기 (잘못 체크했을 때) → 홈 '나의 활동'에 다시 진행 중으로 보여요
+  void undoDone(DoneMission d) {
+    if (d.step == 1) {
+      updateMission(d.id, (m) => m.status == MissionStatus.done ? m.copyWith(status: MissionStatus.doing) : m);
+    } else if (isHomeActivityDone(step: d.step, activityId: d.id)) {
+      toggleHomeActivityDone(step: d.step, activityId: d.id);
+    }
+  }
+
+  /// STEP 1 완료 미션 + 홈에서 완료 체크한 STEP 2~4 활동
+  List<DoneMission> _myDoneMissions() {
+    DateTime missionDoneAt(Mission m) {
+      final j = _missionDoneLog.lastIndexWhere((e) => e.id == m.id);
+      return j >= 0 ? _missionDoneLog[j].at : (m.due ?? DateTime.now());
+    }
+
+    return [
+      for (final m in _missions.where((m) => m.status == MissionStatus.done))
+        DoneMission(
+          id: m.id,
+          step: 1,
+          title: m.title,
+          category: m.category,
+          minutes: m.minutes,
+          doneAt: missionDoneAt(m),
+        ),
+      for (final id in _completedHomeActivityIds[2] ?? const <String>{})
+        if (_teamPosts.where((p) => p.id == id).firstOrNull case final p?)
+          DoneMission(
+            id: id,
+            step: 2,
+            title: p.title,
+            category: p.category,
+            minutes: 0,
+            doneAt: _homeDoneAt['2:$id'] ?? DateTime.now(),
+          ),
+      for (final step in const [3, 4])
+        for (final id in _completedHomeActivityIds[step] ?? const <String>{})
+          if (findOpportunity(id) case final o?)
+            DoneMission(
+              id: id,
+              step: step,
+              title: o.title,
+              category: kindLabel[o.kind] ?? '',
+              minutes: 0,
+              doneAt: _homeDoneAt['$step:$id'] ?? DateTime.now(),
+            ),
+    ];
+  }
 
   // ── 공개 프로필 (PublicProfiles/{uid}) — 다른 사람의 팀원 프로필 화면에 보이는 내 정보
   final Map<String, PublicProfile> _publicProfiles = {};
@@ -1285,6 +1329,9 @@ class AppState extends ChangeNotifier {
 
   // STEP별로 완료한 활동 ID를 저장합니다.
   // 목록에 ID가 있으면 완료, 없으면 미완료입니다.
+  /// STEP 2~4 완료 시각 ('STEP:id')
+  final Map<String, DateTime> _homeDoneAt = {};
+
   final Map<int, Set<String>> _completedHomeActivityIds = {
     2: <String>{},
     3: <String>{},
@@ -1305,10 +1352,13 @@ class AppState extends ChangeNotifier {
       return;
     }
 
+    final key = '$step:$activityId';
     if (completedIds.contains(activityId)) {
       completedIds.remove(activityId);
+      _homeDoneAt.remove(key);
     } else {
       completedIds.add(activityId);
+      _homeDoneAt[key] = DateTime.now();
     }
     _pushHome();
 

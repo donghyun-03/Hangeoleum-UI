@@ -171,12 +171,15 @@ class Mission {
 
 /// 완료한 미션 기록 (팀원 프로필 → 활동 자세히 보기)
 class DoneMission {
+  /// 미션 id (STEP 1) 또는 팀 모집글·공고 id (STEP 2~4). 서버 공개 프로필에서 읽은 건 비어 있을 수 있어요.
+  final String id;
   final int step;
   final String title;
   final String category;
   final int minutes;
   final DateTime doneAt;
   const DoneMission({
+    this.id = '',
     required this.step,
     required this.title,
     required this.category,

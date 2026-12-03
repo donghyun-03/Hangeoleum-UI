@@ -1,5 +1,6 @@
 // 팀원 활동 자세히 보기 — 팀원 프로필의 '완료한 미션' / '활동 기록'에서 진입
-// 탭 1: 완료한 미션 (STEP 별로 묶어서)  탭 2: 활동 기록 (STAR, 누르면 펼침)
+// 탭 1: 완료한 활동 (STEP 1 미션 + 홈에서 완료한 STEP 2~4 활동, STEP 별로 묶어서)  탭 2: 활동 기록 (STAR, 누르면 펼침)
+// 내 활동이면 체크 표시를 눌러 완료를 취소할 수 있어요 → 홈 '나의 활동'에 다시 진행 중으로 돌아가요.
 // TODO(API): 공개 범위(사용자가 공개한 기록만 보여주기) 정해지면 반영
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +15,7 @@ class MemberActivityScreen extends StatelessWidget {
   const MemberActivityScreen({super.key, required this.memberId, this.initialTab = 0});
   final String memberId;
 
-  /// 0 = 완료한 미션, 1 = 활동 기록
+  /// 0 = 완료한 활동, 1 = 활동 기록
   final int initialTab;
 
   @override
@@ -42,13 +43,13 @@ class MemberActivityScreen extends StatelessWidget {
             labelStyle: const TextStyle(fontFamily: 'Pretendard', fontSize: 13.5, fontWeight: FontWeight.w700),
             unselectedLabelStyle: const TextStyle(fontFamily: 'Pretendard', fontSize: 13.5),
             tabs: [
-              Tab(text: '완료한 미션 ${missions.length}'),
+              Tab(text: '완료한 활동 ${missions.length}'),
               Tab(text: '활동 기록 ${records.length}'),
             ],
           ),
         ),
         body: TabBarView(children: [
-          _MissionsTab(missions: missions),
+          _MissionsTab(missions: missions, isMe: isMe),
           _RecordsTab(records: records),
         ]),
       ),
@@ -56,16 +57,18 @@ class MemberActivityScreen extends StatelessWidget {
   }
 }
 
-// ───────────────────────── 완료한 미션
+// ───────────────────────── 완료한 활동
 class _MissionsTab extends StatelessWidget {
-  const _MissionsTab({required this.missions});
+  const _MissionsTab({required this.missions, this.isMe = false});
   final List<DoneMission> missions;
+  final bool isMe;
 
   @override
   Widget build(BuildContext context) {
     if (missions.isEmpty) {
-      return const EmptyState(icon: Icons.flag_outlined, title: '아직 완료한 미션이 없어요');
+      return const EmptyState(icon: Icons.flag_outlined, title: '아직 완료한 활동이 없어요');
     }
+    final state = context.read<AppState>();
     final steps = [for (var s = 4; s >= 1; s--) if (missions.any((x) => x.step == s)) s];
     final totalMinutes = missions.fold<int>(0, (n, x) => n + x.minutes);
 
@@ -88,12 +91,25 @@ class _MissionsTab extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Row(children: [
-                    const Icon(Icons.check_circle, size: 20, color: AppColors.green),
+                    // 내 활동: 체크를 누르면 완료 취소 → 홈 '나의 활동'으로 돌아가요
+                    if (isMe)
+                      IconButton(
+                        tooltip: '완료 취소',
+                        onPressed: () {
+                          state.undoDone(x);
+                          showToast(context, '완료를 취소했어요. 홈 나의 활동에서 다시 볼 수 있어요');
+                        },
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                        icon: const Icon(Icons.check_circle, size: 20, color: AppColors.green),
+                      )
+                    else
+                      const Icon(Icons.check_circle, size: 20, color: AppColors.green),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(x.title, style: AppText.body.copyWith(fontSize: 13.5)),
-                        Text('${x.category} · ${x.minutes}분', style: AppText.caption),
+                        Text(_detail(x), style: AppText.caption),
                       ]),
                     ),
                     Text('${x.doneAt.month}/${x.doneAt.day} 완료', style: AppText.caption.copyWith(fontSize: 11)),
@@ -106,6 +122,9 @@ class _MissionsTab extends StatelessWidget {
       ],
     );
   }
+
+  /// '생활 · 5분' (STEP 1) / '공모전' (STEP 2~4는 소요 시간이 없어요)
+  static String _detail(DoneMission x) => x.minutes > 0 ? '${x.category} · ${x.minutes}분' : x.category;
 }
 
 // ───────────────────────── 활동 기록
