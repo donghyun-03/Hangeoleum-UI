@@ -22,7 +22,7 @@ const kInterestFields = [
   '금융권',
 ];
 
-// 관심 기업 보기 (진단 채팅 6-1 '어떤 기업인지' 에서 칩으로 고르고, 없으면 직접 적어요)
+// 관심 기업 보기 (진단 채팅 6-1 에서 가장 가고 싶은 한 곳을 칩으로 고르고, 없으면 직접 적어요)
 const kInterestCompanies = [
   '삼성전자',
   'SK하이닉스',
@@ -234,7 +234,7 @@ const List<SlotQuestion> kDiagnosisQuestions = [
   //      준비도 기준(예: 삼성전자 DX)을 잡는 데 씁니다. 건너뛸 수 있습니다.
   SlotQuestion(
     slotKey: 'target_company_name',
-    questionText: '어떤 기업인지 알려 줄래요? 기업 이름만 적어도 돼요.',
+    questionText: '가장 가고 싶은 기업 한 곳을 알려 줄래요? 준비도를 이 기업 기준으로 봐 드릴게요.',
     options: [],
     freeText: true,
     hintText: '목록에 없으면 직접 적어 주세요',

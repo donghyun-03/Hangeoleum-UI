@@ -87,8 +87,12 @@ class DiagnosisProfile {
   /// 관심 분야를 준비도 기준표 묶음으로 (IT·데이터 / 디자인·영상 / 사무·행정 / 기타). 모르면 null
   String? get interestGroup => interestGroupOf(interest);
 
-  /// 직접 입력한 목표 기업 이름 (없거나 건너뛰면 null)
-  String? get targetCompanyName => _text('target_company_name');
+  /// 직접 입력한 목표 기업 이름 (없거나 건너뛰면 null). 한 곳만 받아요.
+  /// 예전에 여러 개를 쉼표로 저장한 답('삼성전자, 한화')이면 첫 번째 기업만 씁니다.
+  String? get targetCompanyName {
+    final first = _text('target_company_name')?.split(',').first.trim();
+    return (first == null || first.isEmpty) ? null : first;
+  }
 
   /// 직접 입력한 희망 직무 이름 (없거나 건너뛰면 null)
   String? get targetJobName => _text('target_job_name');
