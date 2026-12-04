@@ -102,7 +102,7 @@ class _Step2ConnectState extends State<Step2Connect> {
     // TODO(API): 서버 검색·필터로 교체
     var list = posts.where((p) {
       final inTab = switch (_tab) {
-        _Tab.open => !state.isMyPost(p),
+        _Tab.open => !state.isMyPost(p) && !p.isFull, // 모집이 끝난 글(완료·마감)은 빼요
         _Tab.applied => state.applicationFor(p.id) != null,
         _Tab.mine => state.isMyPost(p),
       };

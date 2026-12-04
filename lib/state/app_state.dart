@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import '../data/backend.dart';
 import '../data/diagnosis_data.dart';
 import '../data/json_codec.dart';
+import '../data/byok_store.dart';
 import '../data/local_prefs.dart';
 import '../data/mock_data.dart';
 import '../models/models.dart';
@@ -24,11 +25,13 @@ import '../models/posting_criteria.dart';
 import '../models/saved_essay.dart';
 import '../models/team_models.dart';
 import '../data/user_profile_store.dart';
-import '../services/llm_client.dart';
+import '../services/essay_service.dart' show essayService, AiEssayService, FallbackEssayService;
+import '../services/llm_config.dart';
 import '../services/readiness_ai.dart';
 import '../services/readiness_service.dart';
 import '../services/recommend_ai.dart';
 import '../services/report_ai.dart';
+import '../services/star_service.dart' show starService, BazeStarService, FallbackStarService;
 import '../data/home_recommendation_data.dart';
 
 class AppState extends ChangeNotifier {
@@ -38,10 +41,32 @@ class AppState extends ChangeNotifier {
   bool get isInstitution => _user.role == UserRole.institution;
 
   void updateUser(AppUser Function(AppUser u) change) {
+    final before = _readinessMaterials(_user);
+    final beforeAddress = _user.address.trim();
     _user = change(_user);
     _pushUser();
+    if (_readinessMaterials(_user) != before) {
+      _markReadinessStale();
+      _saveProfile();
+    } else if (_user.address.trim() != beforeAddress) {
+      // 지역만 바뀌었으면 준비도는 그대로 두고 홈 추천만 다시 고름
+      _recsStale = true;
+      _recsFailed = false;
+      _saveProfile();
+    }
     notifyListeners();
   }
+
+  /// 준비도 판단에 쓰는 사용자 정보 (학력·전공·학점·내신·어학·자격증)
+  static String _readinessMaterials(AppUser u) => [
+        u.education,
+        u.major,
+        u.gpa,
+        u.gpaScale,
+        u.schoolGrade,
+        [for (final l in u.languages) '${l.exam}:${l.score}'].join(','),
+        [for (final c in u.certificates) c.name].join(','),
+      ].join('|');
 
   // ───────────────────────── 서버 (Firebase) 로그인 · 저장
   /// 서버. null 이면 메모리만 씁니다. (main.dart 에서 넣어 줌, 테스트에서는 가짜를 넣을 수 있음)
@@ -263,6 +288,7 @@ class AppState extends ChangeNotifier {
     profileStore = MemoryUserProfileStore();
     if (mine.profile != null) profileStore.save(uid, mine.profile!);
     _loadProfile();
+    await _loadMyLlm(); // 이 계정이 이 기기에 넣어 둔 AI 키 (없으면 실행할 때 넣은 키)
     _pushPublicProfile(); // 예전에 가입해서 공개 프로필이 없는 계정도 만들어 둠
     await _refreshCrawlStatus();
     notifyListeners();
@@ -287,14 +313,15 @@ class AppState extends ChangeNotifier {
   Future<void> _loadTeamPosts(Backend b) async {
     try {
       final posts = await b.loadTeamPosts();
-      final ids = {for (final p in posts) p.id};
+      // 서버에 로그인하면 실제 모집 글만 보여요. (샘플 글은 서버 없이 미리보기로 들어갈 때만)
       _teamPosts
         ..clear()
-        ..addAll(posts)
-        // TODO(서버): 시연용 샘플 모집 글. 실제 글이 충분히 쌓이면 지우세요.
-        ..addAll(mockTeamPosts.where((p) => !ids.contains(p.id)));
+        ..addAll(posts);
     } catch (e) {
       debugPrint('[팀 모집 글 불러오기 실패] $e');
+      // 못 받아도 샘플 글이 실제 글처럼 보이지 않게
+      final samples = {for (final p in mockTeamPosts) p.id};
+      _teamPosts.removeWhere((p) => samples.contains(p.id));
     }
   }
 
@@ -492,15 +519,17 @@ class AppState extends ChangeNotifier {
   void _resetSession() {
     _diagnosis = DiagnosisProfile.empty;
     _aiReadiness = null;
-    _aiSignature = null;
-    _failedSignature = null;
+    _aiPostingKey = null;
+    _readinessAt = null;
+    _readinessStale = false;
+    _readinessFailed = false;
     _readinessError = null;
     _tutorialClosed = false;
     _tutorialSkipped.clear();
     _likes.clear();
-    _aiRecs = null;
-    _aiRecsSignature = null;
-    _failedRecsSignature = null;
+    _recPicks = null;
+    _recsStale = false;
+    _recsFailed = false;
     _stageAskSnoozedAt = null;
     _aiReport = null;
     _aiReportSignature = null;
@@ -650,6 +679,7 @@ class AppState extends ChangeNotifier {
     _localAccounts[key] = (password: password, user: _user);
     _localEmail = key;
     _loadProfile();
+    unawaited(_loadMyLlm());
     notifyListeners();
     return null;
   }
@@ -666,6 +696,7 @@ class AppState extends ChangeNotifier {
     _user = account.user;
     _localEmail = key;
     _loadProfile();
+    unawaited(_loadMyLlm());
     notifyListeners();
     return null;
   }
@@ -692,6 +723,7 @@ class AppState extends ChangeNotifier {
       _diagnosis = mockDiagnosis;
       _saveProfile();
     }
+    unawaited(_loadMyLlm());
     notifyListeners();
   }
 
@@ -708,14 +740,23 @@ class AppState extends ChangeNotifier {
       _restoreMocks();
     }
     _user = mockUser;
+    if (userLlm != null) {
+      // 내 AI 키는 이 계정 것이라 로그아웃하면 내려놓음 (기기에는 남아서 다시 로그인하면 이어서 씀)
+      userLlm = null;
+      _applyLlm();
+    }
     _diagnosis = DiagnosisProfile.empty;
     _aiReadiness = null;
-    _aiSignature = null;
+    _aiPostingKey = null;
+    _readinessAt = null;
+    _readinessStale = false;
+    _readinessFailed = false;
     _tutorialClosed = false;
     _tutorialSkipped.clear();
     _likes.clear();
-    _aiRecs = null;
-    _aiRecsSignature = null;
+    _recPicks = null;
+    _recsStale = false;
+    _recsFailed = false;
     _aiReport = null;
     _aiReportSignature = null;
     _failedReportSignature = null;
@@ -825,19 +866,33 @@ class AppState extends ChangeNotifier {
   List<ActivityRecord> get records => List.unmodifiable(_records);
 
   void saveRecord(ActivityRecord r) {
+    final old = recordById(r.id);
     _records.removeWhere((x) => x.id == r.id);
     _records.insert(0, r);
     _push((b, uid) => b.saveRecord(uid, r));
     _pushPublicProfile();
+    // 새 기록이거나 준비도에 쓰는 내용(제목·날짜·행동·결과·첨부)이 바뀌었으면 다음에 홈을 열 때 다시 판단
+    if (old == null || _recordEvidence(old) != _recordEvidence(r)) {
+      _markReadinessStale();
+      _saveProfile();
+    }
     notifyListeners();
   }
 
   void removeRecord(String id) {
+    final had = _records.any((x) => x.id == id);
     _records.removeWhere((x) => x.id == id);
     _push((b, uid) => b.deleteRecord(uid, id));
     _pushPublicProfile();
+    if (had) {
+      _markReadinessStale();
+      _saveProfile();
+    }
     notifyListeners();
   }
+
+  static String _recordEvidence(ActivityRecord r) =>
+      '${r.date}|${r.title}|${r.star.a}|${r.star.r}|${r.attachments.length}';
 
   ActivityRecord? recordById(String id) {
     for (final r in _records) {
@@ -1172,6 +1227,7 @@ class AppState extends ChangeNotifier {
   /// 팀장이 볼 수 있게 글 아래(TeamPosts/{postId}/Applications/{uid})에 함께 저장합니다.
   /// 이미 수락·거절된 신청을 고치면 상태는 그대로 두고 내 목록만 고쳐요. (팀장 결정은 바꿀 수 없음)
   void applyTeam(TeamApplication a) {
+    if (teamPostById(a.postId)?.isFull ?? false) return; // 모집이 끝난 팀은 신청·수정 불가
     final prevStatus =
         applicationFor(a.postId)?.status ?? ApplicationStatus.pending;
     final decided = prevStatus != ApplicationStatus.pending;
@@ -1196,6 +1252,7 @@ class AppState extends ChangeNotifier {
   }
 
   void cancelTeamApplication(String postId) {
+    if (teamPostById(postId)?.isFull ?? false) return; // 모집이 끝난 팀은 취소 불가
     _applications.removeWhere((x) => x.postId == postId);
     _push((b, uid) => b.deleteTeamApplication(uid, postId));
     _push((b, uid) => b.withdrawApplication(postId, uid));
@@ -1401,6 +1458,9 @@ class AppState extends ChangeNotifier {
       _homeDoneAt[key] = DateTime.now();
     }
     _pushHome();
+    // 팀 프로젝트·교육·공모전·공고를 완료(또는 완료 취소)하면 준비도를 다시 판단
+    _markReadinessStale();
+    _saveProfile();
 
     notifyListeners();
   }
@@ -1441,6 +1501,7 @@ class AppState extends ChangeNotifier {
     final old = effectiveDiagnosis;
     _diagnosis = p;
     _reopenTutorialIfNeeded(old, p, all: true);
+    _markReadinessStale();
     _saveProfile();
     notifyListeners();
   }
@@ -1452,6 +1513,82 @@ class AppState extends ChangeNotifier {
 
   bool get hasDiagnosis => !_diagnosis.isEmpty;
 
+  // ───────────────────────── AI 연결 (BYOK: 사용자가 자기 AI 키를 넣어 씀)
+  // 키는 이 기기에만 저장해요 (data/byok_store.dart). 서버(Firebase)에는 올리지 않아요.
+  // 어떤 키를 쓰는지: 내 키 → 실행할 때 넣은 키 → AI 없음 (services/llm_config.dart activeLlm)
+
+  /// 이 계정이 넣은 AI 설정 (없으면 null)
+  LlmConfig? get myLlm => userLlm;
+
+  /// 지금 AI 가 어디서 오는지 한 줄 (AI 연결 화면·내 정보)
+  String get aiSourceLabel {
+    final mine = userLlm;
+    if (mine != null && mine.ready) return '내 키 · ${mine.label} · ${mine.model}';
+    final build = buildLlm;
+    if (build != null) {
+      return '실행할 때 넣은 키 · ${build.label}${build.model.isEmpty ? '' : ' · ${build.model}'}';
+    }
+    return '연결 안 됨 (AI 없이 기본 계산·예시 문장으로 동작)';
+  }
+
+  Future<void> _loadMyLlm() async {
+    LlmConfig? cfg;
+    try {
+      cfg = await ByokStore(prefs).load(_user.id);
+    } catch (e) {
+      debugPrint('[AI 키 불러오기 실패] $e');
+    }
+    _setMyLlm(cfg);
+  }
+
+  void _setMyLlm(LlmConfig? cfg) {
+    final before = userLlm;
+    if (before == null && cfg == null) return;
+    if (cfg != null && cfg.sameAs(before)) return;
+    userLlm = cfg;
+    _applyLlm();
+    notifyListeners();
+  }
+
+  /// 내 AI 키 저장 (이 기기에만). 쓸 수 없는 설정이면 이유 한 줄, 성공하면 null
+  Future<String?> saveMyLlm(LlmConfig cfg) async {
+    final problem = cfg.problem;
+    if (problem != null) return problem;
+    try {
+      await ByokStore(prefs).save(_user.id, cfg);
+    } catch (e) {
+      debugPrint('[AI 키 저장 실패] $e');
+      return '이 기기에 저장하지 못했어요. 다시 해 주세요.';
+    }
+    _setMyLlm(cfg);
+    return null;
+  }
+
+  /// 내 AI 키 지우기 (이 기기에서)
+  Future<void> clearMyLlm() async {
+    try {
+      await ByokStore(prefs).clear(_user.id);
+    } catch (e) {
+      debugPrint('[AI 키 지우기 실패] $e');
+    }
+    _setMyLlm(null);
+  }
+
+  /// AI 키가 생기거나 없어지면 AI 를 쓰는 곳(준비도·추천·리포트·STAR·자기소개서)을 다시 맞춥니다.
+  /// 키만 바뀐 경우에도 다시 만들어 두면 지난 실패 표시가 풀려서 새 키로 바로 다시 시도해요.
+  void _applyLlm() {
+    final on = hasLlmKey;
+    readinessJudge = on ? BazeReadinessJudge() : null;
+    recommendJudge = on ? BazeRecommendJudge() : null;
+    reportJudge = on ? BazeReportJudge() : null;
+    starService = on ? BazeStarService() : FallbackStarService();
+    essayService = on ? AiEssayService() : FallbackEssayService();
+    _readinessFailed = false;
+    _readinessError = null;
+    _recsFailed = false;
+    _failedReportSignature = null;
+  }
+
   // ───────────────────────── 준비도 · 단계 (홈 3안)
 
   /// 미션 완료 기록 (최근 리듬 판단용)
@@ -1460,7 +1597,15 @@ class AppState extends ChangeNotifier {
   /// "다음 단계로 바꿀까요?"를 '아직이요'로 미룬 날짜
   DateTime? _stageAskSnoozedAt;
 
-  /// 내 팀 프로젝트 (그만둔 것 제외) — 홈 '나의 활동' · 준비도 · 내 정보 '참여 중인 프로젝트'
+  /// 홈 '나의 활동'에 보일 팀: 내가 팀장인 글(모집 중이어도) + 수락된 팀 (그만둔 것 제외)
+  List<TeamPost> get homeTeams => [
+    for (final p in _teamPosts)
+      if ((isMyPost(p) || applicationFor(p.id)?.status == ApplicationStatus.accepted) &&
+          !isActivityStopped(step: 2, activityId: p.id))
+        p,
+  ];
+
+  /// 내 팀 프로젝트 (그만둔 것 제외) — 준비도 · 내 정보 '참여 중인 프로젝트'
   ///  - 팀원: 팀장이 내 신청을 수락했을 때
   ///  - 팀장: 내 모집 글의 모집이 끝났을 때 (인원이 다 찼거나 직접 마감)
   List<TeamPost> get acceptedTeams => [
@@ -1480,6 +1625,11 @@ class AppState extends ChangeNotifier {
     records: _records,
     acceptedTeams: acceptedTeams,
     doneTeamIds: doneTeamIds,
+    doneActivities: [
+      for (final o in mockOpportunities)
+        if ((o.step == 3 || o.step == 4) && isHomeActivityDone(step: o.step, activityId: o.id))
+          o.org.isEmpty ? o.title : '${o.title} (${o.org})',
+    ],
     likes: _likes,
     needsDirection: needsDirection,
     posting: targetCriteria, // 관심기업 공고를 가져왔으면 공고 기준, 아니면 러프 기준
@@ -1489,31 +1639,62 @@ class AppState extends ChangeNotifier {
   ReadinessJudge? readinessJudge = hasLlmKey ? BazeReadinessJudge() : null;
 
   ReadinessResult? _aiReadiness;
-  String? _aiSignature;
   bool _readinessLoading = false;
   String? _readinessError;
+
+  /// 재료가 바뀌어서 다음에 홈을 열 때 AI 에게 다시 물어봐야 하는지 (서버 프로필에 같이 저장)
+  bool _readinessStale = false;
+
+  /// 마지막 판단에 쓴 관심기업 공고 기준 key ('-' = 없음)
+  String? _aiPostingKey;
+  DateTime? _readinessAt;
+
+  /// 이번 실행에서 같은 재료로 실패했으면 반복 호출하지 않음 (재료가 다시 바뀌면 풀림)
+  bool _readinessFailed = false;
+
+  /// 판단하는 동안 재료가 또 바뀌었는지 알아보는 번호
+  int _readinessGen = 0;
 
   bool get readinessLoading => _readinessLoading;
   String? get readinessError => _readinessError;
 
-  /// 준비도: 재료가 그대로면 마지막 AI 판단, 아니면(또는 AI 없음) 규칙 계산
-  ReadinessResult get readiness {
-    final input = _readinessInput;
-    final ai = _aiReadiness;
-    if (ai != null && _aiSignature == input.signature) return ai;
-    return input.ruleResult();
+  /// 마지막 AI 판단 시각 (없으면 null)
+  DateTime? get readinessUpdatedAt => _readinessAt;
+
+  String get _postingKeyNow => targetCriteria?.key ?? '-';
+
+  /// 준비도 재료가 바뀌었다고 표시합니다. AI 는 다음에 홈이 보일 때 한 번만 불러요.
+  /// (기록을 여러 개 써도 홈에 돌아왔을 때 한 번)
+  void _markReadinessStale() {
+    _readinessGen++;
+    _readinessStale = true;
+    _readinessFailed = false;
+    _recsFailed = false;
   }
 
-  /// 재료가 바뀌었으면 AI 에게 다시 판단을 맡깁니다. 홈이 보일 때 부릅니다.
+  /// AI 에게 다시 물어봐야 하는지
+  /// - 처음 들어와서 저장된 판단이 없을 때
+  /// - 학점·어학·자격증·진단 답이 바뀌었을 때, 활동을 완료했을 때, 활동 기록을 썼을 때 ([_markReadinessStale])
+  /// - 관심기업 공고 기준이 새로 들어왔거나 다른 기업으로 바뀌었을 때
+  bool get readinessNeedsUpdate =>
+      _aiReadiness == null || _readinessStale || _aiPostingKey != _postingKeyNow;
+
+  /// 준비도: 저장된 AI 판단이 있으면 그것을 보여 줍니다. (다시 판단하는 동안에도 이전 값)
+  /// AI 판단이 없거나, AI 키 없이 실행했는데 재료가 바뀌었으면 규칙 계산.
+  ReadinessResult get readiness {
+    final ai = _aiReadiness;
+    if (ai != null && !(readinessJudge == null && _readinessStale)) return ai;
+    return _readinessInput.ruleResult();
+  }
+
+  /// 다시 판단할 때만 AI 를 부릅니다. 홈이 보일 때 부르고, 필요 없으면 아무것도 안 해요.
   Future<void> refreshReadiness({bool force = false}) async {
     final judge = readinessJudge;
     if (judge == null || _readinessLoading || isInstitution) return;
+    if (!force && (!readinessNeedsUpdate || _readinessFailed)) return;
     final input = _readinessInput;
-    final sig = input.signature;
-    if (!force && _aiSignature == sig && _aiReadiness != null) return;
-    if (!force && _readinessError != null && _failedSignature == sig) {
-      return; // 같은 재료로 실패했으면 반복 호출하지 않음
-    }
+    final postingKey = _postingKeyNow;
+    final gen = _readinessGen;
 
     _readinessLoading = true;
     _readinessError = null;
@@ -1522,34 +1703,28 @@ class AppState extends ChangeNotifier {
       // 준비도와 홈 추천 활동을 한 번에 물어봅니다. (2번 부르면 느려서)
       final candidates = recommendJudge == null
           ? const <HomeRecommendation>[]
-          : allHomeCandidates(this);
+          : aiHomeCandidates(this);
       final result = await judge.judge(input.withCandidates(candidates));
       _aiReadiness = result;
-      _aiSignature = sig;
-      if (result.picks.isNotEmpty) {
-        final rec = _recommendInput; // 새 준비도로 다시 만든 재료
-        try {
-          _aiRecs = BazeRecommendJudge.parse({
-            'picks': [
-              for (final p in result.picks) {'id': p.id, 'reason': p.reason},
-            ],
-          }, rec.candidates);
-          _aiRecsSignature = rec.signature;
-        } catch (_) {
-          // 고른 게 후보에 없으면 아래 refreshRecommendations 가 따로 물어봅니다.
-        }
+      _aiPostingKey = postingKey;
+      _readinessAt = DateTime.now();
+      // 판단하는 사이에 재료가 또 바뀌었으면 표시를 남겨 두고 다음에 한 번 더
+      if (gen == _readinessGen) _readinessStale = false;
+      if (result.picks.isNotEmpty && _picksToRecs(result.picks).isNotEmpty) {
+        _recPicks = result.picks;
+        _recsStale = false;
+      } else if (recommendJudge != null) {
+        _recsStale = true; // 고른 게 후보에 없으면 refreshRecommendations 가 따로 물어봅니다.
       }
       _saveProfile();
     } catch (e) {
       _readinessError = '$e';
-      _failedSignature = sig;
+      _readinessFailed = true;
     } finally {
       _readinessLoading = false;
       notifyListeners();
     }
   }
-
-  String? _failedSignature;
 
   // ───────────────────────── 끌리는 것 (관심 찾기 카드)
   final List<String> _likes = [];
@@ -1569,6 +1744,7 @@ class AppState extends ChangeNotifier {
     _likes
       ..clear()
       ..addAll(likes.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet());
+    _markReadinessStale(); // 끌리는 것은 AI 방향 추천 재료
     _saveProfile();
     notifyListeners();
   }
@@ -1577,45 +1753,75 @@ class AppState extends ChangeNotifier {
   /// AI 추천기. 키 없이 실행하면 null → 규칙 추천만 씁니다.
   RecommendJudge? recommendJudge = hasLlmKey ? BazeRecommendJudge() : null;
 
-  List<HomeRecommendation>? _aiRecs;
-  String? _aiRecsSignature;
-  String? _failedRecsSignature;
+  /// AI 가 고른 홈 추천 (후보 id, 이유). 준비도와 같이 저장하고, 준비도를 다시 판단할 때만 바뀌어요.
+  List<({String id, String reason})>? _recPicks;
+
+  /// 준비도 판단에서 추천을 못 받아서 따로 물어봐야 하는지
+  bool _recsStale = false;
+  bool _recsFailed = false;
   bool _recsLoading = false;
   bool get recommendationsLoading => _recsLoading;
 
   RecommendInput get _recommendInput => RecommendInput(
     readiness: readiness,
     diagnosis: effectiveDiagnosis,
-    candidates: allHomeCandidates(this),
+    candidates: aiHomeCandidates(this),
     likes: _likes,
+    region: _user.address.trim(),
   );
 
-  /// 홈 추천 활동: 재료가 그대로면 AI 가 고른 것, 아니면(또는 AI 없음) 규칙 추천
-  List<HomeRecommendation> get homeRecommendations {
-    final ai = _aiRecs;
-    if (ai != null && _aiRecsSignature == _recommendInput.signature) return ai;
-    return buildHomeRecommendations(this);
+  /// 저장된 AI 추천을 지금 후보와 맞춰 봅니다. 이미 홈에 넣었거나 사라진 후보는 빠져요.
+  List<HomeRecommendation> _picksToRecs(List<({String id, String reason})> picks) {
+    try {
+      return BazeRecommendJudge.parse({
+        'picks': [
+          for (final p in picks) {'id': p.id, 'reason': p.reason},
+        ],
+      }, allHomeCandidates(this));
+    } catch (_) {
+      return const [];
+    }
   }
 
-  bool get recommendationsFromAi =>
-      _aiRecs != null && _aiRecsSignature == _recommendInput.signature;
+  List<HomeRecommendation> get _aiRecs {
+    final picks = _recPicks;
+    return picks == null || picks.isEmpty ? const [] : _picksToRecs(picks);
+  }
 
+  /// 홈 추천 활동: 저장된 AI 추천(모자라면 규칙 추천으로 채움), 없으면 규칙 추천
+  List<HomeRecommendation> get homeRecommendations {
+    final ai = _aiRecs;
+    if (ai.isEmpty) return buildHomeRecommendations(this);
+    if (ai.length >= BazeRecommendJudge.maxPicks) return ai;
+    final ids = {for (final r in ai) r.id};
+    return [
+      ...ai,
+      ...buildHomeRecommendations(this).where((r) => !ids.contains(r.id)),
+    ].take(BazeRecommendJudge.maxPicks).toList();
+  }
+
+  bool get recommendationsFromAi => _aiRecs.isNotEmpty;
+
+  /// 준비도 판단에서 추천을 같이 못 받았을 때만 따로 물어봅니다.
   Future<void> refreshRecommendations() async {
     final judge = recommendJudge;
     if (judge == null || _recsLoading || isInstitution || _readinessLoading) {
       return;
     }
+    if (_recsFailed) return;
+    if (!_recsStale && _recPicks != null) return;
+    if (readinessJudge != null && _aiReadiness == null) return; // 준비도 판단이 같이 골라 줄 거예요
     final input = _recommendInput;
     if (input.candidates.isEmpty) return;
-    final sig = input.signature;
-    if (_aiRecsSignature == sig || _failedRecsSignature == sig) return;
     _recsLoading = true;
     notifyListeners();
     try {
-      _aiRecs = await judge.pick(input);
-      _aiRecsSignature = sig;
+      final picked = await judge.pick(input);
+      _recPicks = [for (final r in picked) (id: r.id, reason: r.reason)];
+      _recsStale = false;
+      _saveProfile();
     } catch (_) {
-      _failedRecsSignature = sig;
+      _recsFailed = true;
     } finally {
       _recsLoading = false;
       notifyListeners();
@@ -1660,6 +1866,7 @@ class AppState extends ChangeNotifier {
       'current_status',
       stageAnswers[next]!,
     );
+    _markReadinessStale();
     _saveProfile();
     notifyListeners();
   }
@@ -1681,6 +1888,7 @@ class AppState extends ChangeNotifier {
     if (slotKey == 'target_company_name' || slotKey == 'target_job_name') {
       unawaited(_refreshCrawlStatus().then((_) => notifyListeners()));
     }
+    if (_diagnosis.answers[slotKey] != old.answers[slotKey]) _markReadinessStale();
     _saveProfile();
     notifyListeners();
   }
@@ -1708,6 +1916,7 @@ class AppState extends ChangeNotifier {
       d = d.withAnswer('desired_job_only', '있어요');
     }
     _diagnosis = d.withAnswer('target_job_name', job);
+    _markReadinessStale();
     _saveProfile();
     notifyListeners();
   }
@@ -1759,7 +1968,10 @@ class AppState extends ChangeNotifier {
     final p = StoredProfile(
       diagnosis: _diagnosis,
       readinessJson: _aiReadiness?.toJson(),
-      readinessSignature: _aiSignature,
+      readinessStale: _readinessStale,
+      readinessPostingKey: _aiPostingKey,
+      readinessAt: _readinessAt,
+      recPicks: _recPicks,
       tutorialClosed: _tutorialClosed,
       tutorialSkipped: {..._tutorialSkipped},
       likes: [..._likes],
@@ -1790,7 +2002,14 @@ class AppState extends ChangeNotifier {
         stage: rule.stage,
         eligibility: rule.eligibility,
       );
-      _aiSignature = p.readinessSignature;
+      _readinessStale = p.readinessStale;
+      // 예전에 저장한 판단(공고 key 없음)은 지금 공고 기준으로 판단한 것으로 봐요. (불러오자마자 다시 부르지 않게)
+      _aiPostingKey = p.readinessPostingKey ?? _postingKeyNow;
+      _readinessAt = p.readinessAt;
+      _recPicks = p.recPicks;
+    } else {
+      // 판단은 없지만 재료가 바뀐 표시만 있는 경우 (처음 들어왔을 때는 어차피 판단해요)
+      _readinessStale = p.readinessStale;
     }
     final rj = p.reportJson;
     if (rj != null) {

@@ -18,6 +18,7 @@ import '../screens/home/readiness_detail_screen.dart';
 import '../screens/institution/program_register_screen.dart';
 import '../screens/notification/notification_screen.dart';
 import '../screens/onboarding/diagnosis_screen.dart';
+import '../screens/profile/ai_settings_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/program/program_detail_screen.dart';
 import '../screens/record/record_list_screen.dart';
@@ -72,6 +73,7 @@ class Routes {
   // 기타
   static const notifications = '/notifications';
   static const profile = '/profile';
+  static const aiSettings = '/profile/ai'; // AI 연결 (내 AI 키, BYOK)
   static const allServices = '/all'; // 탭 밖에서 전체 화면을 열 때
   static const comingSoon = '/coming-soon'; // 인자: String title
 }
@@ -104,6 +106,7 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
     Routes.programRegister => const ProgramRegisterScreen(),
     Routes.notifications => const NotificationScreen(),
     Routes.profile => ProfileScreen(focus: args as ProfileFocus?),
+    Routes.aiSettings => const AiSettingsScreen(),
     Routes.allServices => const AllScreen(),
     Routes.comingSoon => ComingSoonScreen(title: (args as String?) ?? '준비 중'),
     _ => ComingSoonScreen(title: settings.name ?? '알 수 없는 화면'),

@@ -26,7 +26,7 @@ class _ScrapScreenState extends State<ScrapScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    // TODO(API): 공고 상세는 서버에서 opportunityId 로 조회
+    // 공고는 서버(크롤링 공고·온통청년 정책)에서 받아 둔 목록에서 찾아요 (findOpportunity). 목록에서 빠진 공고는 안 보여요
     final items = [
       for (final s in state.scraps)
         if (findOpportunity(s.opportunityId) case final o?) (s, o),

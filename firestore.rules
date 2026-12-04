@@ -39,21 +39,29 @@ service cloud.firestore {
         return signedIn() && get(/databases/$(database)/documents/TeamPosts/$(postId)).data.leaderId == request.auth.uid;
       }
 
+      // 모집이 끝났는지 (팀장이 마감했거나 인원이 다 참) — 끝나면 신청자는 신청을 고치거나 취소할 수 없어요
+      function recruitDone() {
+        let post = get(/databases/$(database)/documents/TeamPosts/$(postId)).data;
+        return post.get('isClosed', false) == true || post.current >= post.max;
+      }
+
       // 들어온 팀 신청 (문서 id = 신청자 uid)
       match /Applications/{applicantId} {
         allow read: if isMe(applicantId) || isLeader();
         // 신청자: 대기 상태로만 보내고, 대기 중일 때만 고치거나 취소
         allow create: if isMe(applicantId)
+          && !recruitDone()
           && request.resource.data.status == 'pending'
           && request.resource.data.applicantId == applicantId;
         allow update: if (isMe(applicantId)
+            && !recruitDone()
             && resource.data.status == 'pending'
             && request.resource.data.status == 'pending'
             && request.resource.data.applicantId == applicantId)
           || (isLeader()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
             && request.resource.data.status in ['pending', 'accepted', 'rejected']);
-        allow delete: if isMe(applicantId);
+        allow delete: if isMe(applicantId) && !recruitDone();
       }
     }
 

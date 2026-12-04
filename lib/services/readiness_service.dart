@@ -332,7 +332,7 @@ class ReadinessResult {
   /// 학력처럼 지원 자체가 막히는 조건이 있는지
   bool get hasBlocker => eligibility.any((e) => e.startsWith(eligibilityBlockMark));
 
-  /// AI 가 같은 호출에서 함께 고른 홈 추천 활동 (후보 id, 이유). 저장하지 않습니다. (AppState.refreshReadiness)
+  /// AI 가 같은 호출에서 함께 고른 홈 추천 활동 (후보 id, 이유). 준비도와 같이 프로필에 저장해요. (AppState.refreshReadiness)
   final List<({String id, String reason})> picks;
 
   /// 종합 준비도 0~100

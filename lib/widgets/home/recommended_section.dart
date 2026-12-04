@@ -180,6 +180,8 @@ class _RecommendationCard extends StatelessWidget {
                   ),
                 ),
               ),
+              // 교육·정책·공고가 내 지역인지 (내 정보의 지역 기준)
+              ?_placePill(rec.place),
             ],
           ),
           const SizedBox(height: 9),
@@ -254,4 +256,25 @@ class _RecommendationCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// '우리 지역' / '다른 지역' 작은 표시. 전국·지역 정보 없음·지역 없는 활동은 표시하지 않아요
+Widget? _placePill(String? place) {
+  if (place == null) return null;
+  final mine = place == '우리 지역';
+  if (!mine && !place.startsWith('다른 지역')) return null;
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+    decoration: BoxDecoration(
+      color: mine ? AppColors.greenLight : AppColors.line,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      mine ? '우리 지역' : '다른 지역',
+      style: AppText.caption.copyWith(
+        fontSize: 10,
+        color: mine ? AppColors.greenDark : AppColors.muted,
+      ),
+    ),
+  );
 }

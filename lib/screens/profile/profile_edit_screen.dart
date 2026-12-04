@@ -8,6 +8,7 @@ import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/region_search_field.dart';
 
 const _alertLabels = {
   'policy': '정책',
@@ -27,7 +28,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   late AppUser _u = context.read<AppState>().user;
 
   void _save() {
-    // TODO(API): 내 정보 수정
     context.read<AppState>().updateUser((_) => _u);
     showToast(context, '저장했어요');
   }
@@ -287,55 +287,12 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
             _buildEducationField(),
           ),
           const SizedBox(height: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('주소', style: AppText.small.copyWith(fontSize: 12)),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      initialValue: _u.address,
-                      onChanged: (v) => _u = _u.copyWith(address: v),
-                      style: const TextStyle(fontSize: 14),
-                      decoration: const InputDecoration(hintText: '주소 검색'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Material(
-                    color: AppColors.bg,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      side: const BorderSide(color: AppColors.line),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      onTap: () {},
-                      child: SizedBox(
-                        width: 64,
-                        height: 48,
-                        child: Center(
-                          child: Text(
-                            '검색',
-                            style: AppText.body.copyWith(
-                              fontSize: 14,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LabeledField(
-            hint: '상세 주소',
-            initialValue: _u.addressDetail,
-            onChanged: (v) => _u = _u.copyWith(addressDetail: v),
+          // 지역: 검색해서 고르기 (상세 주소는 받지 않아요. 회원가입과 같게)
+          Text('지역', style: AppText.small.copyWith(fontSize: 12)),
+          const SizedBox(height: 6),
+          RegionSearchField(
+            initialValue: _u.address,
+            onChanged: (v) => _u = _u.copyWith(address: v, addressDetail: ''),
           ),
           const SectionTitle('관심 분야'),
           ChipWrap(

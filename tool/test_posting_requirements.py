@@ -12,6 +12,8 @@ from datetime import date  # noqa: E402
 
 from crawl_postings import (  # noqa: E402
     FEED_KEYWORDS,
+    FEED_SEARCH,
+    SEARCH,
     corp_matches,
     crawl_feed,
     is_entry_level,
@@ -201,6 +203,11 @@ class PostingListTest(unittest.TestCase):
 
 class FeedTest(unittest.TestCase):
     """STEP 4 피드 (관심 분야별 신입 공고)"""
+
+    def test_feed_search_is_newest_first(self):
+        # 피드만 등록일순, 관심기업 수집은 기본 정렬
+        self.assertIn("recruitSort=reg_dt", FEED_SEARCH)
+        self.assertNotIn("recruitSort", SEARCH)
 
     def test_keywords_cover_app_interests(self):
         # lib/data/diagnosis_data.dart kInterestFields 와 같은 16개

@@ -7,7 +7,10 @@
 //       user_id uuid primary key references users(id) on delete cascade,
 //       diagnosis jsonb not null default '{}',   -- 진단 답 (DiagnosisProfile.toJson)
 //       readiness jsonb,                          -- 마지막 준비도 판단 (ReadinessResult.toJson)
-//       readiness_signature text,                 -- 판단할 때 쓴 재료 (바뀌면 AI 다시 호출)
+//       readiness_stale bool,                     -- 학점·어학·자격증·진단·활동 완료·기록이 바뀌어 다시 판단해야 하는지
+//       readiness_posting text,                   -- 판단할 때 쓴 관심기업 공고 기준 key ('-' = 없음)
+//       readiness_at text,                        -- 마지막 판단 시각 (ISO)
+//       recs jsonb,                               -- 같은 판단에서 AI 가 고른 홈 추천 [{id, reason}]
 //       tutorial jsonb not null default '{}',     -- {"closed":false,"skipped":["gpa"]}
 //       likes text[] not null default '{}',       -- 관심 찾기에서 적은 끌리는 것
 //       updated_at timestamptz not null default now()
@@ -19,7 +22,10 @@ class StoredProfile {
   const StoredProfile({
     this.diagnosis = DiagnosisProfile.empty,
     this.readinessJson,
-    this.readinessSignature,
+    this.readinessStale = false,
+    this.readinessPostingKey,
+    this.readinessAt,
+    this.recPicks,
     this.tutorialClosed = false,
     this.tutorialSkipped = const {},
     this.likes = const [],
@@ -34,8 +40,20 @@ class StoredProfile {
   final String? reportSignature;
 
   /// 마지막 AI 준비도 판단 (ReadinessResult.toJson). 없으면 null
+  /// 앱은 이 값을 그대로 보여 주고, 아래 [readinessStale] 일 때만 AI 를 다시 불러요.
   final Map<String, dynamic>? readinessJson;
-  final String? readinessSignature;
+
+  /// 재료(학점·어학·자격증·진단·활동 완료·기록)가 바뀌어서 다음에 홈을 열 때 다시 판단해야 하는지
+  final bool readinessStale;
+
+  /// 판단할 때 쓴 관심기업 공고 기준 key. '-' 는 공고 기준 없음, null 은 예전에 저장한 값(모름)
+  final String? readinessPostingKey;
+
+  /// 마지막 판단 시각
+  final DateTime? readinessAt;
+
+  /// 같은 판단에서 AI 가 고른 홈 추천 활동 (후보 id, 이유). 없으면 null
+  final List<({String id, String reason})>? recPicks;
 
   /// 홈 튜토리얼 박스를 닫았는지, 건너뛴 단계
   final bool tutorialClosed;
@@ -47,7 +65,10 @@ class StoredProfile {
   StoredProfile copyWith({
     DiagnosisProfile? diagnosis,
     Map<String, dynamic>? readinessJson,
-    String? readinessSignature,
+    bool? readinessStale,
+    String? readinessPostingKey,
+    DateTime? readinessAt,
+    List<({String id, String reason})>? recPicks,
     bool? tutorialClosed,
     Set<String>? tutorialSkipped,
     List<String>? likes,
@@ -57,7 +78,10 @@ class StoredProfile {
       StoredProfile(
         diagnosis: diagnosis ?? this.diagnosis,
         readinessJson: readinessJson ?? this.readinessJson,
-        readinessSignature: readinessSignature ?? this.readinessSignature,
+        readinessStale: readinessStale ?? this.readinessStale,
+        readinessPostingKey: readinessPostingKey ?? this.readinessPostingKey,
+        readinessAt: readinessAt ?? this.readinessAt,
+        recPicks: recPicks ?? this.recPicks,
         tutorialClosed: tutorialClosed ?? this.tutorialClosed,
         tutorialSkipped: tutorialSkipped ?? this.tutorialSkipped,
         likes: likes ?? this.likes,
@@ -68,7 +92,10 @@ class StoredProfile {
   Map<String, dynamic> toJson() => {
         'diagnosis': diagnosis.toJson(),
         'readiness': readinessJson,
-        'readiness_signature': readinessSignature,
+        'readiness_stale': readinessStale,
+        'readiness_posting': readinessPostingKey,
+        'readiness_at': readinessAt?.toIso8601String(),
+        'recs': recPicks == null ? null : [for (final p in recPicks!) {'id': p.id, 'reason': p.reason}],
         'tutorial': {'closed': tutorialClosed, 'skipped': tutorialSkipped.toList()},
         'likes': likes,
         'report': reportJson,
@@ -80,7 +107,15 @@ class StoredProfile {
     return StoredProfile(
       diagnosis: DiagnosisProfile.fromJson(Map<String, dynamic>.from(j['diagnosis'] as Map? ?? const {})),
       readinessJson: j['readiness'] == null ? null : Map<String, dynamic>.from(j['readiness'] as Map),
-      readinessSignature: j['readiness_signature'] as String?,
+      readinessStale: j['readiness_stale'] == true,
+      readinessPostingKey: j['readiness_posting'] as String?,
+      readinessAt: j['readiness_at'] is String ? DateTime.tryParse(j['readiness_at'] as String) : null,
+      recPicks: j['recs'] is List
+          ? [
+              for (final p in j['recs'] as List)
+                if (p is Map) (id: '${p['id']}', reason: '${p['reason'] ?? ''}'),
+            ]
+          : null,
       tutorialClosed: tutorial['closed'] as bool? ?? false,
       tutorialSkipped: {for (final s in (tutorial['skipped'] as List? ?? const [])) '$s'},
       likes: [for (final l in (j['likes'] as List? ?? const [])) '$l'],
