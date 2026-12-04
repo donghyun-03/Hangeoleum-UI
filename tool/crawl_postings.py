@@ -45,6 +45,9 @@ from posting_requirements import aggregate, extract  # noqa: E402
 
 BASE = "https://www.saramin.co.kr"
 SEARCH = BASE + "/zf_user/search/recruit?searchword={q}&recruitPage={page}&recruitPageCount=40"
+# STEP 4 피드는 등록일순(최신순)으로 받아요. 기본(관련도)으로 받으면 날마다 같은 공고만 나와서 새 공고가 거의 안 들어와요.
+# (관심기업 공고 기준 수집은 회사 이름이 잘 맞는 게 중요해서 기본 정렬 그대로)
+FEED_SEARCH = SEARCH + "&recruitSort=reg_dt"
 DETAIL = BASE + "/zf_user/jobs/relay/view-detail?rec_idx={id}&rec_seq=0&t_category=relay_view&t_content=view_detail"
 VIEW = BASE + "/zf_user/jobs/relay/view?rec_idx={id}"
 USER_AGENT = "HangeoleumStudentBot/0.1 (KIT open-source class project; non-commercial; low-rate)"
@@ -298,7 +301,7 @@ def crawl_feed(interests=None, per_field=4, details=1, delay=3.0, pages_html=Non
             items = parse_search(pages_html.get(interest, ""))
         else:
             try:
-                items = parse_search(fetcher.get(SEARCH.format(q=urllib.parse.quote(keyword), page=1)))
+                items = parse_search(fetcher.get(FEED_SEARCH.format(q=urllib.parse.quote(keyword), page=1)))
             except SystemExit:
                 raise  # robots.txt 에서 막히면 전체 중단
             except Exception as e:  # noqa: BLE001 — 한 분야가 실패해도 다음 분야는 계속

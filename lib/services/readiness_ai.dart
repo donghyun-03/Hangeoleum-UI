@@ -1,9 +1,10 @@
 // 준비도 AI 판단 — 준비도, 5개 항목(포트폴리오·성적·어학·직무 역량·자격증)과 항목 비중, 지금 채우면 좋은 것을 AI(BAZE)가 정합니다.
-// 키는 실행할 때만 넣어요: flutter run --dart-define=LLM_KEY=BAZE키 --dart-define=LLM_MODEL=모델이름
+// 키: 사용자가 '전체 → AI 연결'에서 넣은 자기 키(BYOK), 없으면 실행할 때 넣은 키 (services/llm_config.dart)
 // 키가 없거나 AI가 실패하면 규칙 계산(readiness_service.dart) 결과를 그대로 씁니다.
 //
 // 비용: 한 번 판단에 BAZE 1회 호출. 홈 추천 활동도 같은 호출에서 함께 고릅니다(예전엔 2번 → 1번, 2026-11-18 주아: 느려서).
-// 진단 답·학점·어학·자격증·기록·팀이 바뀌었을 때만 다시 물어봅니다. (AppState.refreshReadiness)
+// 처음 들어왔을 때, 학점·어학·자격증·진단 답이 바뀌었을 때, 활동을 완료했을 때, 활동 기록을 썼을 때만 다시 물어봅니다.
+// 그 밖에는 저장해 둔 판단(Users/{uid}.profile.readiness)을 그대로 보여 줘요. (AppState.refreshReadiness)
 
 import 'dart:convert';
 
@@ -22,6 +23,7 @@ class ReadinessInput {
     required this.records,
     required this.acceptedTeams,
     required this.doneTeamIds,
+    this.doneActivities = const [],
     this.likes = const [],
     this.needsDirection = false,
     this.candidates = const [],
@@ -41,6 +43,7 @@ class ReadinessInput {
         records: records,
         acceptedTeams: acceptedTeams,
         doneTeamIds: doneTeamIds,
+        doneActivities: doneActivities,
         likes: likes,
         needsDirection: needsDirection,
         candidates: c,
@@ -59,7 +62,10 @@ class ReadinessInput {
   final List<TeamPost> acceptedTeams;
   final Set<String> doneTeamIds;
 
-  /// 재료가 바뀌었는지 비교하는 값. 같으면 AI를 다시 부르지 않습니다.
+  /// 홈에서 완료한 STEP 3·4 활동 (교육·공모전·공고). "제목 (기관)"
+  final List<String> doneActivities;
+
+  /// 재료를 한 줄로 묶은 값 (재료가 같은지 비교할 때). 앱은 이제 이 값 대신 재료가 바뀌는 순간에 표시해 둬요(AppState._markReadinessStale).
   String get signature => jsonEncode({
         'd': diagnosis.answers,
         'e': user.education,
@@ -69,6 +75,7 @@ class ReadinessInput {
         'c': [for (final c in user.certificates) c.name],
         'r': [for (final r in records) '${r.id}:${r.title}:${r.star.r}:${r.attachments.length}'],
         't': [for (final p in acceptedTeams) '${p.id}:${doneTeamIds.contains(p.id)}'],
+        'o': doneActivities,
         'k': likes,
         // 공고 기준이 새로 들어오거나 다시 수집되면 AI 판단도 다시 받습니다.
         'p': posting == null ? null : '${posting!.key}:${posting!.fetchedAt}:${posting!.postingCount}',
@@ -181,6 +188,7 @@ ${BazeRecommendJudge.rules}
 
 [사용자 정보]
 - 학력: ${u.education} / 전공: ${u.major}
+- 사는 지역: ${u.address.trim().isEmpty ? '미입력' : u.address.trim()}
 - 학점: ${u.gpa == null ? '미입력' : '${u.gpa} / ${u.gpaScale}'}${ReadinessService.isHighSchool(u.education) ? '\n- 고교 내신 평균: ${u.schoolGrade == null ? '미입력' : '${u.schoolGrade}등급 (1~9등급, 낮을수록 좋음)'}' : ''}
 - 어학: ${u.languages.isEmpty ? '없음' : u.languages.map((l) => '${l.exam} ${l.score}').join(', ')}${lang == null ? '' : ' (가장 좋은 성적 토익 환산 약 ${lang.$2}점)'}
 - 자격증: ${u.certificates.isEmpty ? '없음' : u.certificates.map((c) => c.name).join(', ')}
@@ -201,6 +209,9 @@ ${records.isEmpty ? '- 없음' : records.join('\n')}
 
 [한걸음 팀 프로젝트]
 ${teams.isEmpty ? '- 없음' : teams.join('\n')}
+
+[완료한 교육·공모전·공고]
+${i.doneActivities.isEmpty ? '- 없음' : i.doneActivities.map((t) => '- $t').join('\n')}
 
 [규칙으로 계산한 참고 점수] 준비도 ${rule.score}, ${[for (final a in rule.areas) '${readinessAreaKey[a.area]} ${a.score}'].join(', ')}
 

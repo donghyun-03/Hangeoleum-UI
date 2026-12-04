@@ -250,7 +250,8 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
       );
     }
     final mine = state.isMyPost(post);
-    final canApply = !mine && (!post.isFull || _prev != null);
+    // 모집이 끝나면(인원 다 참·팀장 마감) 새 신청도, 이미 한 신청의 수정·취소도 막아요
+    final canApply = !mine && !post.isFull;
     final customRoles = _editRoles
         .where((r) => !_rolePresets.contains(r))
         .toList();
@@ -496,11 +497,12 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
             const SizedBox(height: 8),
             const Divider(),
             if (!canApply) ...[
+              if (_prev != null) _AppliedBanner(application: _prev),
               const SizedBox(height: 16),
               AppCard(
                 color: AppColors.soft,
                 child: Text(
-                  '모집이 끝난 팀이에요.',
+                  _prev != null ? '모집이 마감돼서 신청을 고치거나 취소할 수 없어요.' : '모집이 끝난 팀이에요.',
                   style: AppText.small.copyWith(fontSize: 13),
                 ),
               ),
@@ -753,9 +755,11 @@ class _RoleTag extends StatelessWidget {
 }
 
 class _AppliedBanner extends StatelessWidget {
-  const _AppliedBanner({required this.application, required this.onCancel});
+  const _AppliedBanner({required this.application, this.onCancel});
   final TeamApplication application;
-  final VoidCallback onCancel;
+
+  /// null 이면 '신청 취소' 버튼을 숨겨요 (모집이 끝난 팀)
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -779,13 +783,16 @@ class _AppliedBanner extends StatelessWidget {
               ),
             ),
           ),
-          TextButton(
-            onPressed: onCancel,
-            child: const Text(
-              '신청 취소',
-              style: TextStyle(fontSize: 12, color: AppColors.subtle),
-            ),
-          ),
+          if (onCancel != null)
+            TextButton(
+              onPressed: onCancel,
+              child: const Text(
+                '신청 취소',
+                style: TextStyle(fontSize: 12, color: AppColors.subtle),
+              ),
+            )
+          else
+            const SizedBox(width: 8),
         ],
       ),
     );

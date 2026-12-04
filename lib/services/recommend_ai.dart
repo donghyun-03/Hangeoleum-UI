@@ -1,6 +1,6 @@
 // 홈 "AI 추천 활동" — 후보(미션·팀·교육/공모전·공고) 중에서 AI(BAZE)가 지금 이 사람에게 맞는 것을 최대 3개 고릅니다.
 // 키가 없거나 AI 가 실패하면 규칙 추천(data/home_recommendation_data.dart buildHomeRecommendations)을 씁니다.
-// 재료(준비도·진단·후보 목록)가 바뀔 때만 다시 부릅니다. (AppState.refreshRecommendations)
+// 보통은 준비도 판단(readiness_ai.dart)이 같이 골라 주고, 그때 못 골랐을 때만 따로 부릅니다. (AppState.refreshRecommendations)
 
 import 'dart:convert';
 
@@ -15,12 +15,16 @@ class RecommendInput {
     required this.diagnosis,
     required this.candidates,
     this.likes = const [],
+    this.region = '',
   });
 
   final ReadinessResult readiness;
   final DiagnosisProfile diagnosis;
   final List<HomeRecommendation> candidates;
   final List<String> likes;
+
+  /// 사는 지역 ('경상북도 구미시'). 없으면 ''
+  final String region;
 
   String get signature => jsonEncode({
         's': readiness.score,
@@ -54,6 +58,7 @@ $rules''';
 - "취업 준비 중"이면 가장 부족한 항목을 채우는 활동. 준비도가 60점 미만이면 채용 공고는 고르지 마.
 - 하루 시간이 10분이면 10분 이하 미션만, 30분이면 채용 공고는 빼.
 - 관심 분야·희망 직무·끌리는 것과 가까운 것을 먼저.
+- 지역: 후보 줄 끝의 [지역] 을 봐. 오프라인 교육·정책·공고는 "우리 지역"이나 "전국·온라인"을 먼저 골라. "다른 지역"은 더 맞는 후보가 없을 때만 고르고, 고르면 reason 에 그 지역을 밝혀.
 reason: 왜 이 사람에게 지금 이게 좋은지 30자 이내 한 문장, "~해요" 체.''';
 
   static String userPrompt(RecommendInput i) {
@@ -68,6 +73,7 @@ reason: 왜 이 사람에게 지금 이게 좋은지 30자 이내 한 문장, "~
 - 가장 먼저 채울 항목: ${r.weakest.label}
 - 기준: ${r.target.label}
 - 끌리는 것: ${i.likes.isEmpty ? '없음' : i.likes.join(', ')}
+- 사는 지역: ${i.region.isEmpty ? '미입력' : i.region}
 
 [후보 ${list.length}개]
 ${list.join('\n')}
@@ -76,7 +82,8 @@ JSON 으로 답해: {"picks":[{"id":"","reason":""}]}''';
   }
 
   static List<String> candidateLines(List<HomeRecommendation> candidates) => [
-        for (final c in candidates) '- id=${c.id} | ${_typeLabel(c)} | ${c.title} | ${c.detail}',
+        for (final c in candidates)
+          '- id=${c.id} | ${_typeLabel(c)} | ${c.title} | ${c.detail}${c.place == null ? '' : ' | [지역] ${c.place}'}',
       ];
 
   static String _typeLabel(HomeRecommendation c) => switch (c.type) {
@@ -107,6 +114,7 @@ JSON 으로 답해: {"picks":[{"id":"","reason":""}]}''';
         detail: c.detail,
         reason: reason.isEmpty ? c.reason : reason,
         type: c.type,
+        place: c.place,
       ));
       if (picked.length >= maxPicks) break;
     }

@@ -369,6 +369,9 @@ class HomeRecommendation {
   final String reason;
   final HomeRecommendationType type;
 
+  /// 사용자 지역과 맞는지 ('우리 지역', '전국·온라인', '다른 지역(경기)' …). 지역이 없는 활동(미션·팀)은 null
+  final String? place;
+
   const HomeRecommendation({
     required this.id,
     required this.targetId,
@@ -377,6 +380,7 @@ class HomeRecommendation {
     required this.detail,
     required this.reason,
     required this.type,
+    this.place,
   });
 }
 

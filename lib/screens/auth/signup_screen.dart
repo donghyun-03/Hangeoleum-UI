@@ -7,12 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../data/regions.dart';
 import '../../models/models.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/region_search_field.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -31,8 +31,8 @@ class _SignupScreenState extends State<SignupScreen> {
   String? _error;
 
   /// 주소: 시·도 / 시·군·구
-  String? _sido;
-  String? _sigungu;
+  /// 고른 지역 ('경상북도 구미시'). 비어 있으면 ''
+  String _region = '';
   final _f = {
     for (final k in ['email', 'password', 'password2', 'name', 'birth', 'phone', 'major'])
       k: TextEditingController(),
@@ -81,7 +81,7 @@ class _SignupScreenState extends State<SignupScreen> {
           phone: _f['phone']!.text,
           major: _f['major']!.text,
           education: _role == UserRole.youth ? (_education?.label ?? '') : '',
-          address: [?_sido, ?_sigungu].join(' '),
+          address: _region,
           addressDetail: '',
         );
 
@@ -387,42 +387,10 @@ class _SignupScreenState extends State<SignupScreen> {
             const TodoBox('기관 인증 항목(사업자등록번호, 증빙 서류 등) 정해지면 추가'),
           ],
           const SizedBox(height: 4),
-          // 주소: 시·도 → 시·군·구 선택 (상세 주소는 받지 않아요)
+          // 지역: 검색해서 고르기 (상세 주소는 받지 않아요). 추천할 때 가까운 활동을 먼저 보여 주는 데 써요
           Text('지역', style: AppText.small.copyWith(fontSize: 12)),
           const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                key: const ValueKey('sido'),
-                initialValue: _sido,
-                isExpanded: true,
-                hint: const Text('시·도', style: TextStyle(fontSize: 14)),
-                style: AppText.body.copyWith(fontSize: 14),
-                items: [
-                  for (final s in kRegions.keys) DropdownMenuItem(value: s, child: Text(s)),
-                ],
-                onChanged: (v) => setState(() {
-                  _sido = v;
-                  _sigungu = null;
-                }),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                // 시·도가 바뀌면 시·군·구 칸을 새로 그려서 비워요
-                key: ValueKey('sigungu-$_sido'),
-                initialValue: _sigungu,
-                isExpanded: true,
-                hint: const Text('시·군·구', style: TextStyle(fontSize: 14)),
-                style: AppText.body.copyWith(fontSize: 14),
-                items: [
-                  for (final g in kRegions[_sido] ?? const <String>[]) DropdownMenuItem(value: g, child: Text(g)),
-                ],
-                onChanged: _sido == null ? null : (v) => setState(() => _sigungu = v),
-              ),
-            ),
-          ]),
+          RegionSearchField(onChanged: (v) => _region = v),
           const SizedBox(height: 16),
           InkWell(
   onTap: () => setState(() => _agree = !_agree),

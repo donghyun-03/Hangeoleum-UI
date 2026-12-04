@@ -299,7 +299,7 @@ class _RecordWriteScreenState extends State<RecordWriteScreen> {
               const SizedBox(height: 4),
               Text('S 상황 → T 목표 → A 행동 → R 결과', style: AppText.small.copyWith(fontSize: 11.5)),
               if (!usingRealAi)
-                Text('지금은 AI 키 없이 실행 중이라 예시로만 채워져요.', style: AppText.caption.copyWith(fontSize: 11)),
+                Text('지금은 AI 키가 없어서 예시로만 채워져요. 전체 → AI 연결에서 내 키를 넣으면 AI 가 정리해요.', style: AppText.caption.copyWith(fontSize: 11)),
             ]),
           ),
         ],

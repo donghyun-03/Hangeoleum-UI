@@ -6,6 +6,7 @@ import '../../data/mock_data.dart';
 import '../../models/models.dart';
 import '../../router/main_tabs.dart';
 import '../../router/routes.dart';
+import '../../services/llm_client.dart' show hasLlmKey;
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -86,6 +87,13 @@ class _AllScreenState extends State<AllScreen> {
         '프로필 · 관심 분야 · 알림 설정',
         () => Navigator.pushNamed(context, Routes.profile),
       ),
+      if (!state.isInstitution)
+        (
+          Icons.key_outlined,
+          'AI 연결',
+          hasLlmKey ? '지금: ${state.aiSourceLabel}' : '내 AI 키를 넣고 STAR 정리·추천·자기소개서 쓰기',
+          () => Navigator.pushNamed(context, Routes.aiSettings),
+        ),
       if (state.isInstitution)
         (
           Icons.add_box_outlined,

@@ -146,26 +146,133 @@ void main() {
       ..loginAs(UserRole.youth);
 
     expect(state.readiness.source, ReadinessSource.rule);
+    expect(state.readinessNeedsUpdate, isTrue); // 처음 들어옴
     await state.refreshReadiness();
     expect(state.readiness.source, ReadinessSource.ai);
     expect(state.readiness.score, 20);
     expect(state.readiness.weakest.area, ReadinessArea.language);
+    expect(state.readinessUpdatedAt, isNotNull);
     await state.refreshReadiness();
     expect(judge.calls, 1); // 그대로면 다시 안 부름
 
+    // 준비도와 상관없는 정보(이름)는 다시 안 부름
+    state.updateUser((u) => u.copyWith(name: '새 이름'));
+    await state.refreshReadiness();
+    expect(judge.calls, 1);
+
     state.updateUser((u) => u.copyWith(gpa: 4.0));
-    expect(state.readiness.source, ReadinessSource.rule); // 바뀌면 새 판단 전까지 규칙 값
+    expect(state.readinessNeedsUpdate, isTrue);
+    expect(state.readiness.source, ReadinessSource.ai); // 새 판단이 올 때까지 이전 판단을 보여 줌
     await state.refreshReadiness();
     expect(judge.calls, 2);
 
-    // 로그아웃 후 다시 로그인하면 저장소에서 진단·판단을 불러옴
+    // 로그아웃 후 다시 로그인하면 저장소에서 진단·판단을 불러오고, AI 는 다시 안 부름
     state.updateDiagnosisAnswer('company_preference', '스타트업');
     await state.refreshReadiness();
+    expect(judge.calls, 3);
     state.logout();
     expect(state.diagnosis.isEmpty, isTrue);
     state.loginAs(UserRole.youth);
     expect(state.diagnosis.companyPreference, '스타트업');
     expect(store.load(mockUser.id)?.readinessJson, isNotNull);
+    expect(state.readiness.source, ReadinessSource.ai);
+    expect(state.readiness.score, 20);
+    await state.refreshReadiness();
+    expect(judge.calls, 3);
+  });
+
+  test('활동 기록·활동 완료는 다시 판단, 미션·스크랩은 안 함', () async {
+    final judge = _FakeJudge();
+    final state = AppState()
+      ..readinessJudge = judge
+      ..profileStore = MemoryUserProfileStore()
+      ..loginAs(UserRole.youth);
+    await state.refreshReadiness();
+    expect(judge.calls, 1);
+
+    // 기록 여러 개를 써도 홈에 돌아왔을 때 한 번만
+    final r = state.records.first;
+    ActivityRecord copyAs(String id) =>
+        ActivityRecord(id: id, step: r.step, title: '새 기록 $id', date: r.date, raw: r.raw, star: r.star);
+    state.saveRecord(copyAs('new-1'));
+    state.saveRecord(copyAs('new-2'));
+    await state.refreshReadiness();
+    expect(judge.calls, 2);
+
+    // 같은 내용으로 다시 저장하면 안 부름
+    state.saveRecord(state.recordById('new-1')!);
+    await state.refreshReadiness();
+    expect(judge.calls, 2);
+
+    // 홈 활동(교육·공모전·공고) 완료
+    final o = mockOpportunities.firstWhere((o) => o.step == 3);
+    state.addHomeOpportunity(id: o.id, step: 3);
+    await state.refreshReadiness();
+    expect(judge.calls, 2); // 추가만 했을 때는 그대로
+    state.toggleHomeActivityDone(step: 3, activityId: o.id);
+    await state.refreshReadiness();
+    expect(judge.calls, 3);
+
+    state.toggleScrap(o.id);
+    await state.refreshReadiness();
+    expect(judge.calls, 3);
+  });
+
+  test('완료한 교육·공고가 AI 재료에 들어간다', () {
+    final state = AppState()..loginAs(UserRole.youth);
+    final o = mockOpportunities.firstWhere((o) => o.step == 3);
+    state.addHomeOpportunity(id: o.id, step: 3);
+    state.toggleHomeActivityDone(step: 3, activityId: o.id);
+    final input = ReadinessInput(
+      user: state.user,
+      diagnosis: state.effectiveDiagnosis,
+      records: const [],
+      acceptedTeams: const [],
+      doneTeamIds: const {},
+      doneActivities: [o.title],
+    );
+    expect(BazeReadinessJudge.userPrompt(input, input.ruleResult()), contains(o.title));
+  });
+
+  test('재료가 바뀐 표시는 저장돼서 다시 로그인해도 다시 판단한다', () async {
+    final judge = _FakeJudge();
+    final store = MemoryUserProfileStore();
+    final state = AppState()
+      ..readinessJudge = judge
+      ..profileStore = store
+      ..loginAs(UserRole.youth);
+    await state.refreshReadiness();
+    state.updateUser((u) => u.copyWith(gpa: 3.9));
+    state.logout(); // 홈을 다시 안 보고 나감
+    state.loginAs(UserRole.youth);
+    expect(state.readinessNeedsUpdate, isTrue);
+    await state.refreshReadiness();
+    expect(judge.calls, 2);
+  });
+
+  test('예전 형식(재료 표시 없음)으로 저장된 판단은 그대로 보여 준다', () async {
+    final judge = _FakeJudge();
+    final store = MemoryUserProfileStore();
+    final first = AppState()
+      ..readinessJudge = judge
+      ..profileStore = store
+      ..loginAs(UserRole.youth);
+    await first.refreshReadiness();
+    final saved = store.load(mockUser.id)!.toJson()
+      ..remove('readiness_stale')
+      ..remove('readiness_posting')
+      ..remove('recs')
+      ..['readiness_signature'] = 'old';
+    final old = StoredProfile.fromJson(saved);
+    store.save(mockUser.id, old);
+
+    final again = AppState()
+      ..readinessJudge = judge
+      ..profileStore = store
+      ..loginAs(UserRole.youth);
+    expect(again.readiness.source, ReadinessSource.ai);
+    await again.refreshReadiness();
+    expect(judge.calls, 1);
   });
 
   test('진단 없이 들어와도 기본값으로 계산·추천한다', () {

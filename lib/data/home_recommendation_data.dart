@@ -1,5 +1,5 @@
 // 홈 "AI 추천 활동" 후보 만들기 (구조 3안)
-// - allHomeCandidates: AI 에게 넘기는 전체 후보 (AI 가 이 중에서 고름: services/recommend_ai.dart)
+// - aiHomeCandidates: AI 에게 넘기는 후보 (AI 가 이 중에서 고름: services/recommend_ai.dart). allHomeCandidates 는 자르지 않은 전체
 // - buildHomeRecommendations: AI 키가 없거나 AI 가 실패할 때 쓰는 규칙 추천 (아래 설명)
 //
 // 1) 하루 상태(진단 1번) → 지금 추천해도 되는 활동 크기
@@ -8,11 +8,14 @@
 // 2) 하루 시간(진단 3번) → 10분이면 짧은 미션만, 30분이면 팀·교육까지, 1시간 이상이면 채용 공고까지
 // 3) 먼저 도전하고 싶은 것(진단 2번) → 허용된 것 안에서 순서만 앞으로
 // 4) 가장 부족한 항목(준비도) → 추천 이유 문장
+// 5) 지역(내 정보의 지역) → 교육·정책·공고는 우리 지역 → 전국·온라인 → 지역 정보 없음 → 다른 지역 순 (services/region_fit.dart)
+//    다른 지역 정책(STEP 3)은 그 지역 주민만 신청할 수 있어서 후보에서 빼요. 같은 지역 안에서는 관심 분야 → 마감 가까운 순.
 //
-// 실제 AI 추천이 연결되면 이 파일의 후보 생성 부분을 교체합니다.
+// AI 에게는 aiHomeCandidates 로 종류별 앞쪽 몇 개만 넘겨요. (서버 정책·공고가 붙으면 후보가 100개가 넘어서 토큰이 많이 들어요)
 
 import '../models/models.dart';
 import '../services/readiness_service.dart';
+import '../services/region_fit.dart';
 import '../state/app_state.dart';
 import 'mock_data.dart';
 
@@ -80,7 +83,30 @@ List<HomeRecommendation> buildHomeRecommendations(AppState state, {int maxCount 
   return picked;
 }
 
-/// AI 에게 넘길 전체 후보 (단계·시간으로 거르지 않음. 거르는 건 AI 가 판단)
+/// AI 에게 넘기는 후보 수 (종류별). 합쳐서 최대 36개
+const _aiCaps = {
+  _Kind.lifeMission: 6,
+  _Kind.meetMission: 4,
+  _Kind.jobMission: 4,
+  _Kind.team: 6,
+  _Kind.program: 8,
+  _Kind.job: 8,
+};
+
+/// AI 에게 넘길 후보: 종류별로 앞에서 몇 개씩만 (교육·공고는 지역·관심 분야·마감 순으로 정렬된 앞쪽)
+/// 단계·시간으로는 거르지 않아요. 거르는 건 AI 가 판단
+List<HomeRecommendation> aiHomeCandidates(AppState state) {
+  final r = state.readiness;
+  final w = r.weakest;
+  final seen = <String>{};
+  return [
+    for (final k in _Kind.values)
+      for (final c in _candidates(state, k, 999, r, w).take(_aiCaps[k] ?? 6))
+        if (seen.add(c.id)) c,
+  ];
+}
+
+/// 전체 후보 (자르지 않음). 저장해 둔 AI 추천이 아직 고를 수 있는 것인지 맞춰 볼 때 써요
 List<HomeRecommendation> allHomeCandidates(AppState state) {
   final r = state.readiness;
   final w = r.weakest;
@@ -149,24 +175,47 @@ List<HomeRecommendation> _candidates(
     case _Kind.program:
     case _Kind.job:
       final step = kind == _Kind.program ? 3 : 4;
-      return [
+      final address = state.user.address;
+      final interests = {...state.effectiveDiagnosis.interests, ...state.user.interests};
+      final rows = <(Opportunity, RegionFit)>[
         for (final o in mockOpportunities)
           if (o.step == step &&
               !state.isApplied(o.id) &&
               !(state.isHomeOpportunityAdded(o.id) && !state.isActivityStopped(step: o.step, activityId: o.id)))
-            HomeRecommendation(
-              id: '$step:${o.id}',
-              targetId: o.id,
-              step: step,
-              title: o.title,
-              detail: [o.org, if (o.region.isNotEmpty) o.region].join(' · '),
-              reason: kind == _Kind.job
-                  ? '준비도 ${readiness.score}점이에요. 지원해 볼 만한 공고예요.'
-                  : (weakest.area == ReadinessArea.jobSkill || weakest.area == ReadinessArea.portfolio
-                      ? gapReason
-                      : '수준에 맞는 교육·공모전으로 경험을 쌓아 봐요.'),
-              type: HomeRecommendationType.opportunity,
-            ),
+            (o, opportunityRegionFit(o, address)),
+      ]
+        // 다른 지역 정책은 그 지역 주민만 신청할 수 있어서 빼요. (공고는 맨 뒤로만)
+        ..removeWhere((r) => step == 3 && r.$2 == RegionFit.other)
+        ..sort((a, b) => _compareOpportunity(a, b, interests));
+      return [
+        for (final (o, fit) in rows)
+          HomeRecommendation(
+            id: '$step:${o.id}',
+            targetId: o.id,
+            step: step,
+            title: o.title,
+            detail: [o.org, if (o.region.isNotEmpty) o.region].join(' · '),
+            reason: kind == _Kind.job
+                ? '준비도 ${readiness.score}점이에요. 지원해 볼 만한 공고예요.'
+                : (weakest.area == ReadinessArea.jobSkill || weakest.area == ReadinessArea.portfolio
+                    ? gapReason
+                    : '수준에 맞는 교육·공모전으로 경험을 쌓아 봐요.'),
+            type: HomeRecommendationType.opportunity,
+            place: regionFitLabel(fit, o.region),
+          ),
       ];
   }
 }
+
+/// 지역 → 관심 분야 → 마감 가까운 순
+int _compareOpportunity((Opportunity, RegionFit) a, (Opportunity, RegionFit) b, Set<String> interests) {
+  final byRegion = regionFitRank(a.$2).compareTo(regionFitRank(b.$2));
+  if (byRegion != 0) return byRegion;
+  final ia = interests.contains(a.$1.field) ? 0 : 1;
+  final ib = interests.contains(b.$1.field) ? 0 : 1;
+  if (ia != ib) return ia - ib;
+  return _ddayKey(a.$1).compareTo(_ddayKey(b.$1));
+}
+
+/// 상시 채용은 마감 있는 것 뒤로, 마감 지난 것은 맨 뒤로
+int _ddayKey(Opportunity o) => o.alwaysOpen ? 500 : (o.dday < 0 ? 1000 : o.dday);
