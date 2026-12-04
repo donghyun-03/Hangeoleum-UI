@@ -351,7 +351,9 @@ class _EssayScreenState extends State<EssayScreen> {
             _StepHeader(step: _step),
             const SizedBox(height: 16),
             if (essayService is FallbackEssayService)
-              const TodoBox('지금은 AI 키 없이 실행 중이라 예시로만 채워져요.'),
+              const TodoBox(
+                '지금은 AI 키가 없어서 예시로만 채워져요. 전체 → AI 연결에서 내 키를 넣으면 AI 가 써 줘요.',
+              ),
             ...switch (_step) {
               0 => _goalStep(),
               1 => _pickStep(state.records),

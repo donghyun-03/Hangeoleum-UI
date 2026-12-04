@@ -90,7 +90,7 @@ class _TeamPostWriteScreenState extends State<TeamPostWriteScreen> {
     final state = context.read<AppState>();
     final desc = _desc.text.trim();
     final description = _description.text.trim();
-    // TODO(API): 모집 글 등록
+    // 서버 저장은 AppState.addTeamPost 가 해요 (Firestore TeamPosts)
     state.addTeamPost(TeamPost(
       id: 'tp-${DateTime.now().microsecondsSinceEpoch}',
       category: _category!,

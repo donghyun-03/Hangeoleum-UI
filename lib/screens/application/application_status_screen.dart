@@ -33,7 +33,7 @@ class _ApplicationStatusScreenState extends State<ApplicationStatusScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    // TODO(API): 지원 내역 조회
+    // 지원 내역 = 스크랩 중 지원한 것 (AppState.appliedScraps, 서버 Users/{uid}/Scraps)
     final items = [
       for (final s in state.appliedScraps)
         if (findOpportunity(s.opportunityId) case final o?) (s, o),
