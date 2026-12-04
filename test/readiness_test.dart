@@ -339,7 +339,7 @@ void main() {
     expect(state.stage, UserStage.social);
   });
 
-  testWidgets('홈: 나의 역량 펼치기 → 5개 항목·채우면 좋은 것 → 자세히 보기', (tester) async {
+  testWidgets('홈: 나의 역량(기본 펼침) → 5개 항목·채우면 좋은 것 → 접었다 펴기 → 자세히 보기', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 2000));
     await tester.pumpWidget(const HangeoleumApp());
     await tester.pumpAndSettle();
@@ -347,15 +347,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('나의 역량'), findsOneWidget);
-    expect(find.textContaining('지금 채우면 좋은 것 ·'), findsOneWidget);
-    await tester.tap(find.text('준비도'));
-    await tester.pumpAndSettle();
+    // 시안: 도넛 + '지금 채우면 좋은 것' 박스가 항상 보이고, 세부 역량은 기본으로 펼쳐져 있음
+    expect(find.text('지금 채우면 좋은 것'), findsOneWidget);
     for (final label in ['포트폴리오', '성적', '어학', '직무 역량', '자격증']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(find.text('지금 채우면 좋은 것'), findsOneWidget);
 
-    await tester.tap(find.text('자세히 보기 ›'));
+    // 오른쪽 화살표를 누르면 세부 역량이 접히고, 다시 누르면 펼쳐짐
+    // (박스 본문은 '지금 채우면 좋은 것' 을 채울 수 있는 곳으로 이동)
+    await tester.tap(find.byTooltip('세부 역량 접기'));
+    await tester.pumpAndSettle();
+    expect(find.text('자세히 ›'), findsNothing);
+    await tester.tap(find.byTooltip('세부 역량 펼치기'));
+    await tester.pumpAndSettle();
+    expect(find.text('자세히 ›'), findsOneWidget);
+
+    await tester.tap(find.text('자세히 ›'));
     await tester.pumpAndSettle();
     expect(find.text('준비도 자세히 보기'), findsOneWidget);
     expect(find.text('가장 먼저'), findsOneWidget);
