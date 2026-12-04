@@ -66,3 +66,86 @@ const kRegions = <String, List<String>>{
   final sigungu = parts.length > 1 && kRegions[sido]!.contains(parts[1]) ? parts[1] : null;
   return (sido, sigungu);
 }
+
+/// 시·도 짧은 이름 (검색·추천 비교용). '경북 구미' 처럼 쳐도 찾을 수 있게
+const kSidoShort = {
+  '서울특별시': '서울',
+  '부산광역시': '부산',
+  '대구광역시': '대구',
+  '인천광역시': '인천',
+  '광주광역시': '광주',
+  '대전광역시': '대전',
+  '울산광역시': '울산',
+  '세종특별자치시': '세종',
+  '경기도': '경기',
+  '강원특별자치도': '강원',
+  '충청북도': '충북',
+  '충청남도': '충남',
+  '전북특별자치도': '전북',
+  '전라남도': '전남',
+  '경상북도': '경북',
+  '경상남도': '경남',
+  '제주특별자치도': '제주',
+};
+
+/// 목록에 있는 지역인지 ('경상북도' 처럼 시·도만 있어도 됨)
+bool isKnownRegion(String address) {
+  final parts = address.trim().split(RegExp(r'\s+'));
+  final (sido, sigungu) = splitRegion(address);
+  if (sido == null) return false;
+  return parts.length == 1 || (parts.length == 2 && sigungu != null);
+}
+
+/// '구미시' → '구미', '강남구' → '강남' (두 글자 이름 '중구' 등은 그대로)
+String _regionStem(String name) =>
+    name.length > 2 && (name.endsWith('시') || name.endsWith('군') || name.endsWith('구'))
+        ? name.substring(0, name.length - 1)
+        : name;
+
+/// 지역 검색 → '시·도 시·군·구' 목록 (잘 맞는 것 먼저)
+///   '구미' → 경상북도 구미시 / '경북 안동' → 경상북도 안동시 / '경북' → 경상북도, 경상북도 경산시 …
+///   '광주' → 광주광역시, 경기도 광주시, 광주광역시 광산구 … / '경북구미' 처럼 붙여 써도 찾아요
+List<String> searchRegions(String query) {
+  final tokens = query.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+  if (tokens.isEmpty) return const [];
+  final compact = tokens.join();
+  final hits = <({int score, int order, String name})>[];
+  var order = 0;
+  kRegions.forEach((sido, list) {
+    final short = kSidoShort[sido] ?? sido;
+    bool sidoHit(String t) => sido.startsWith(t) || short.startsWith(t);
+    if (tokens.every(sidoHit)) hits.add((score: 0, order: order++, name: sido));
+    for (final g in list) {
+      var score = 0;
+      var usedSigungu = false;
+      var ok = true;
+      for (final t in tokens) {
+        final s = (g == t || _regionStem(g) == t)
+            ? 0
+            : g.startsWith(t)
+                ? 1
+                : g.contains(t)
+                    ? 2
+                    : null;
+        if (s != null) {
+          score += s;
+          usedSigungu = true;
+        } else if (!sidoHit(t)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        // 시·도 이름만 쳤으면 시·도 전체(위)보다 뒤에
+        hits.add((score: score + (usedSigungu ? 0 : 1), order: order++, name: '$sido $g'));
+      } else if ('$short$g'.contains(compact) || '$sido$g'.contains(compact)) {
+        hits.add((score: 3, order: order++, name: '$sido $g'));
+      }
+    }
+  });
+  hits.sort((a, b) => a.score != b.score ? a.score - b.score : a.order - b.order);
+  return [for (final h in hits) h.name];
+}
+
+/// 주소의 시·도 ('경상북도 구미시' → '경상북도'). 목록에 없으면 null
+String? sidoOf(String address) => splitRegion(address).$1;

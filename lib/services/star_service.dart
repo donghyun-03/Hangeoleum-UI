@@ -1,14 +1,11 @@
 // STAR 정리 서비스 — 활동 메모를 LLM 에 보내 S·T·A·R 로 받아요.
 //
-// 실행할 때만 키를 넣어요 (코드·깃허브에는 키를 절대 쓰지 않기):
-//   flutter run --dart-define=LLM_KEY=BAZE키 --dart-define=LLM_MODEL=모델이름
-// 키 없이 실행하면 FallbackStarService 가 대신 답해요 (앱이 멈추지 않게).
+// 키는 사용자가 '전체 → AI 연결'에서 넣거나(BYOK), 개발할 때 실행 옵션으로 넣어요 (코드·깃허브에는 키를 절대 쓰지 않기):
+//   flutter run -d chrome --dart-define-from-file=env/llm.json
+// 키가 없으면 FallbackStarService 가 대신 답해요 (앱이 멈추지 않게).
 // 나중에 서버(Supabase Edge Function)를 만들면 ServerStarService 만 새로 만들어 starService 에 끼우면 돼요.
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-
 import '../models/models.dart';
+import 'llm_client.dart';
 
 /// LLM 이 돌려준 결과 (json/llm/c6_star_output.schema.json 과 같은 모양)
 class StarResult {
@@ -93,14 +90,11 @@ const starPrompt = '''
 - competency_tags 는 [데이터 활용, 문제 해결, 협업, 소통, 꾸준함, 기획, 디지털 도구] 중 1~2개만 골라.
 ''';
 
-/// BAZE API 게이트웨이 (OpenAI 방식 주소). 키 하나로 여러 회사 모델을 부를 수 있어요.
+/// AI 로 STAR 정리 (주소·키·모델은 LlmClient 가 지금 설정에서 골라요: 사용자 키(BYOK) → 실행할 때 넣은 키)
+/// 예전 이름 그대로 BazeStarService 지만 OpenAI·Gemini 등 사용자가 연결한 서비스로도 불러요.
 class BazeStarService implements StarService {
-  BazeStarService(this.apiKey, {required this.model, http.Client? client}) : _client = client ?? http.Client();
-  final String apiKey;
-  final String model; // 예: BAZE 모델 목록(/models)에 나오는 이름
-  final http.Client _client;
-
-  static final _uri = Uri.parse('https://api.baze.co/v1/gateway/chat/completions');
+  BazeStarService({LlmClient? client}) : _llm = client ?? LlmClient();
+  final LlmClient _llm;
 
   // AI 에게 "이 모양 JSON 으로만 답해"라고 알려 주는 부분 (json/llm/c6_star_output.schema.json)
   static const _format = '''
@@ -116,41 +110,15 @@ class BazeStarService implements StarService {
 
   @override
   Future<StarResult> makeStar(String memo) async {
-    if (model.isEmpty) {
-      throw const StarServiceException('모델 이름이 없어요. --dart-define=LLM_MODEL=모델이름 을 같이 넣어 주세요');
+    try {
+      // temperature 가 낮을수록 덜 지어내요
+      final json = await _llm.askJson(system: '$starPrompt\n$_format', user: '메모:\n$memo', temperature: 0.3);
+      return StarResult.fromJson(json);
+    } on LlmException catch (e) {
+      throw StarServiceException(e.message);
+    } catch (_) {
+      throw const StarServiceException('AI 답을 읽지 못했어요');
     }
-    final body = jsonEncode({
-      'model': model,
-      'temperature': 0.3, // 낮을수록 덜 지어내요
-      'messages': [
-        {'role': 'system', 'content': '$starPrompt\n$_format'},
-        {'role': 'user', 'content': '메모:\n$memo'},
-      ],
-    });
-
-    // JSON 이 깨지는 경우가 있어서 한 번만 다시 시도해요
-    for (var attempt = 0; attempt < 2; attempt++) {
-      final res = await _client
-          .post(_uri, headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $apiKey'}, body: body)
-          .timeout(const Duration(seconds: 30));
-      if (res.statusCode == 401) throw const StarServiceException('BAZE 키가 맞지 않아요 (401)');
-      if (res.statusCode != 200) throw StarServiceException('AI 응답 오류 (${res.statusCode})');
-      try {
-        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final text = data['choices'][0]['message']['content'] as String;
-        return StarResult.fromJson(_pickJson(text));
-      } catch (_) {
-        // 다음 시도로
-      }
-    }
-    throw const StarServiceException('AI 답을 읽지 못했어요');
-  }
-
-  /// 답 앞뒤에 다른 글이 붙어 와도 { ... } 부분만 꺼내요
-  static Map<String, dynamic> _pickJson(String text) {
-    final a = text.indexOf('{');
-    final b = text.lastIndexOf('}');
-    return jsonDecode(text.substring(a, b + 1)) as Map<String, dynamic>;
   }
 }
 
@@ -170,11 +138,8 @@ class FallbackStarService implements StarService {
   }
 }
 
-const _llmKey = String.fromEnvironment('LLM_KEY');
-const _llmModel = String.fromEnvironment('LLM_MODEL');
+/// AI 키가 있는지 (사용자 키 또는 실행할 때 넣은 키)
+bool get usingRealAi => hasLlmKey;
 
-/// 키가 있으면 진짜 AI, 없으면 대체용
-bool get usingRealAi => _llmKey.isNotEmpty;
-
-/// 앱 전체에서 쓰는 STAR 서비스 (테스트에서는 바꿔 끼울 수 있어요)
-StarService starService = usingRealAi ? BazeStarService(_llmKey, model: _llmModel) : FallbackStarService();
+/// 앱 전체에서 쓰는 STAR 서비스 (테스트에서는 바꿔 끼울 수 있어요. 사용자가 키를 넣거나 지우면 AppState 가 다시 정해요)
+StarService starService = usingRealAi ? BazeStarService() : FallbackStarService();

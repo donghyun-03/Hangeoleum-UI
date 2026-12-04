@@ -340,6 +340,15 @@ void main() {
     expect(state.teamPostById(mockTeamPosts.first.id), isNotNull);
   });
 
+  test('서버에 로그인하면 샘플 모집 글은 안 보이고 실제 글만 보인다', () async {
+    final server = FakeBackend();
+    final state = AppState()..backend = server;
+    expect(state.teamPosts, isNotEmpty); // 서버 없이 미리보기일 때는 샘플
+    expect(await state.signUp(email: 's@s.com', password: '123456', role: UserRole.youth, fill: (u) => u), isNull);
+    final samples = {for (final p in mockTeamPosts) p.id};
+    expect(state.teamPosts.where((p) => samples.contains(p.id)), isEmpty);
+  });
+
   test('미리보기 버튼(loginAs)으로 들어오면 서버에 저장하지 않는다', () async {
     final server = FakeBackend();
     final state = AppState()
@@ -501,6 +510,25 @@ void main() {
     expect(server.apps['uid-2']?['post-1']?['status'], 'accepted');
     // 정원 2명이 다 차서 모집 완료 → 팀장 활동에도 들어감
     expect(server.teamPosts['post-1']!['status'], 'full');
+  });
+
+  test('모집이 끝나면 신청자는 신청을 고치거나 취소할 수 없고, 팀장 글은 모집 중에도 홈 활동에 보인다', () {
+    final state = AppState(); // 메모리 모드
+    final other = mockTeamPosts.first;
+    state.applyTeam(TeamApplication(postId: other.id, role: '상관없어요', availableTime: '주말', message: '처음 신청'));
+    state.setTeamPostClosed(other.id, true); // (다른 기기의 팀장이) 모집 마감
+    state.cancelTeamApplication(other.id);
+    expect(state.applicationFor(other.id), isNotNull, reason: '마감 뒤에는 취소 안 됨');
+    state.applyTeam(TeamApplication(postId: other.id, role: '기획', availableTime: '평일 저녁', message: '고친 신청'));
+    expect(state.applicationFor(other.id)?.message, '처음 신청', reason: '마감 뒤에는 수정 안 됨');
+
+    final mine = TeamPost(
+      id: 'my-post', category: '스터디', title: '내 스터디', desc: '같이', current: 1, max: 3,
+      weeks: 4, perWeek: 1, mode: '온라인', leaderId: state.user.id, postedAgo: '방금 전',
+    );
+    state.addTeamPost(mine);
+    expect(state.homeTeams.map((p) => p.id), contains('my-post'), reason: '팀장 글은 모집 중이어도 홈에');
+    expect(state.acceptedTeams.map((p) => p.id), isNot(contains('my-post')), reason: '준비도에는 모집이 끝난 뒤에');
   });
 
   test('모집 상태: 팀장이 마감하면 서버에 남고, 팀장 홈 활동에 들어간다 · 새로고침하면 결과가 바로 보인다', () async {
