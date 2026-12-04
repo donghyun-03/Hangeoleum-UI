@@ -63,7 +63,8 @@ class _FakeEssay implements EssayService {
 Future<void> _tapText(WidgetTester t, String text) async {
   final f = find.text(text);
   await t.ensureVisible(f.first);
-  await t.tap(f.first);
+  await t.pumpAndSettle();
+  await t.tap(f.first, warnIfMissed: false);
   await t.pumpAndSettle();
 }
 
@@ -96,6 +97,11 @@ void main() {
     );
     await _tapText(t, '직무 목록에서 고르기');
     await _tapText(t, '서비스 기획(PM)');
+    await t.dragUntilVisible(
+      find.text('공기업·공공기관'),
+      find.byType(ListView),
+      const Offset(0, -250),
+    );
     await _tapText(t, '공기업·공공기관');
     expect(find.textContaining('블라인드 채용'), findsOneWidget);
     await _tapText(t, '다음: AI 추천 받기');
