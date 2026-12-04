@@ -9,6 +9,7 @@ import 'package:hangeoleum/models/models.dart';
 import 'package:hangeoleum/screens/profile/ai_settings_screen.dart';
 import 'package:hangeoleum/services/llm_client.dart';
 import 'package:hangeoleum/services/llm_config.dart';
+import 'package:hangeoleum/services/llm_connect.dart';
 import 'package:hangeoleum/services/star_service.dart';
 import 'package:hangeoleum/state/app_state.dart';
 import 'package:http/http.dart' as http;
@@ -98,6 +99,53 @@ void main() {
     });
   });
 
+  group('키만 넣고 연결', () {
+    test('키 모양으로 서비스를 알아보고, 싸고 빠른 모델을 고른다', () {
+      expect(guessProvider('AIzaSy123'), LlmProvider.gemini);
+      expect(guessProvider('sk-proj-abc'), LlmProvider.openai);
+      expect(guessProvider('baze-123'), isNull);
+      expect(providersToTry('AIza1'), [LlmProvider.gemini]);
+      expect(providersToTry('sk-1'), [LlmProvider.openai, LlmProvider.baze]);
+      expect(providersToTry('xyz'), [LlmProvider.baze]);
+
+      expect(
+        pickDefaultModel(LlmProvider.gemini, [
+          'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3.0-flash', 'gemini-3.0-flash-lite',
+          'gemini-3.5-flash-preview', 'text-embedding-004', 'gemini-2.5-flash-image',
+        ]),
+        'gemini-3.0-flash',
+      );
+      expect(pickDefaultModel(LlmProvider.openai, ['gpt-4.1', 'gpt-4o-mini', 'gpt-4o-mini-tts', 'whisper-1']), 'gpt-4o-mini');
+      expect(pickDefaultModel(LlmProvider.baze, ['some-model']), 'some-model');
+      expect(pickDefaultModel(LlmProvider.gemini, const []), isNull);
+    });
+
+    test('sk- 키가 OpenAI 에서 거절되면 BAZE 로 다시 시도한다', () async {
+      final hosts = <String>[];
+      final client = MockClient((req) async {
+        hosts.add(req.url.host);
+        if (req.url.host == 'api.openai.com') return http.Response('{}', 401);
+        if (req.method == 'GET') return http.Response(jsonEncode({'data': [{'id': 'gpt-4o-mini'}]}), 200);
+        return http.Response(jsonEncode({'choices': [{'message': {'content': '{"ok": true}'}}]}), 200);
+      });
+      final r = await connectLlm('sk-school-key', client: client);
+      expect(r.config.provider, LlmProvider.baze);
+      expect(r.config.model, 'gpt-4o-mini');
+      expect(hosts.first, 'api.openai.com');
+      expect(hosts.last, 'api.baze.co');
+    });
+
+    test('주소를 직접 넣으면 그 주소로만, 키가 틀리면 안내', () async {
+      final client = MockClient((req) async => http.Response('{}', 401));
+      await expectLater(
+        connectLlm('AIza-wrong', client: client),
+        throwsA(isA<LlmException>().having((e) => e.message, 'message', contains('키가 맞지 않'))),
+      );
+      await expectLater(connectLlm('k', endpoint: 'http://evil.example/v1/chat/completions'), throwsA(isA<LlmException>()));
+      await expectLater(connectLlm('  '), throwsA(isA<LlmException>()));
+    });
+  });
+
   group('AppState', () {
     test('내 키를 저장하면 AI 를 켜고, 로그아웃하면 내려놓고, 다시 들어오면 이어서 쓴다', () async {
       final prefs = MemoryLocalPrefs();
@@ -135,10 +183,18 @@ void main() {
       expect(await prefs.getString(ByokStore.keyOf(state.user.id)), isNull);
     });
 
-    testWidgets('AI 연결 화면에서 서비스·키·모델을 넣고 저장한다', (tester) async {
-      // 화면이 길어서 기본 크기(800×600)에선 저장 버튼이 아직 안 그려져요. 세로로 길게
+    testWidgets('AI 연결 화면: 키만 넣고 연결하면 서비스·모델을 알아서 정해 저장한다', (tester) async {
+      // 화면이 길어서 기본 크기(800×600)에선 아래 버튼이 아직 안 그려져요. 세로로 길게
       await tester.binding.setSurfaceSize(const Size(400, 2000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      final hosts = <String>[];
+      final fake = MockClient((req) async {
+        hosts.add(req.url.host);
+        if (req.method == 'GET') {
+          return http.Response(jsonEncode({'data': [{'id': 'models/gemini-9-flash'}, {'id': 'models/gemini-9-pro'}]}), 200);
+        }
+        return http.Response(jsonEncode({'choices': [{'message': {'content': '{"ok": true}'}}]}), 200);
+      });
       final state = AppState()..loginAs(UserRole.youth);
       await tester.pumpWidget(
         ChangeNotifierProvider<AppState>.value(
@@ -146,7 +202,7 @@ void main() {
           child: MaterialApp(
             home: Builder(
               builder: (context) => TextButton(
-                onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AiSettingsScreen())),
+                onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AiSettingsScreen(httpClient: fake))),
                 child: const Text('열기'),
               ),
             ),
@@ -155,20 +211,16 @@ void main() {
       );
       await tester.tap(find.text('열기'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('ai-source')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-get-key')), findsOneWidget); // 키가 없으면 무료 키 안내
 
-      await tester.tap(find.byKey(const ValueKey('provider-gemini')));
-      await tester.pump();
       await tester.enterText(find.descendant(of: find.byKey(const ValueKey('ai-key')), matching: find.byType(TextFormField)), 'AIza-test-key-123');
-      await tester.enterText(find.descendant(of: find.byKey(const ValueKey('ai-model')), matching: find.byType(TextFormField)), 'gemini-test');
-      await tester.ensureVisible(find.byKey(const ValueKey('ai-save')));
-      await tester.tap(find.byKey(const ValueKey('ai-save')));
+      await tester.tap(find.byKey(const ValueKey('ai-connect')));
       await tester.pumpAndSettle();
 
       expect(state.myLlm?.provider, LlmProvider.gemini);
-      expect(state.myLlm?.model, 'gemini-test');
-      expect(state.myLlm?.endpoint, llmPresets[LlmProvider.gemini]!.endpoint);
-      expect(find.byType(AiSettingsScreen), findsNothing); // 저장하면 닫힘
+      expect(state.myLlm?.model, 'gemini-9-flash');
+      expect(hosts.toSet(), {'generativelanguage.googleapis.com'}); // Gemini 키는 Google 에만
+      expect(find.textContaining('연결됐어요'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 3)); // 안내 문구(토스트)가 사라질 때까지
       await tester.pumpAndSettle();

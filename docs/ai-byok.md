@@ -13,18 +13,26 @@ STAR 정리 · 준비도 · 홈 활동 추천 · 경험 리포트 · 자기소�
 
 코드: `lib/services/llm_config.dart` 의 `activeLlm`. `LlmClient` 는 부를 때마다 이 값을 봐서, 키를 저장하면 앱을 다시 켜지 않아도 바로 바뀌어요.
 
-## 고를 수 있는 서비스
+## 키만 넣으면 연결돼요
 
-모두 OpenAI 방식(`POST …/chat/completions`, `Authorization: Bearer 키`)으로 불러요.
+사용자는 키만 붙여 넣고 **연결하기**를 누릅니다. 서비스·주소·모델은 앱이 정해요 (`lib/services/llm_connect.dart`).
 
-| 서비스 | 주소 |
-|---|---|
-| BAZE | `https://api.baze.co/v1/gateway/chat/completions` |
-| OpenAI | `https://api.openai.com/v1/chat/completions` |
-| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` (Google AI Studio 키) |
-| 직접 입력 | 같은 방식을 지원하는 다른 서비스 주소 (https 만, 개발용 localhost 는 http 허용) |
+1. 키 모양으로 서비스 알아보기
 
-화면의 **모델 목록 불러오기**는 `…/models` 를 불러서 고를 수 있게 해 주고, **연결 확인**은 아주 짧은 질문 하나를 보내서 키·모델이 맞는지 봅니다.
+   | 키 | 서비스 | 주소 |
+   |---|---|---|
+   | `AIza…` | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
+   | `sk-…` | OpenAI (거절되면 BAZE 로 한 번 더) | `https://api.openai.com/v1/chat/completions` |
+   | 그 밖 | BAZE (학교에서 받은 키) | `https://api.baze.co/v1/gateway/chat/completions` |
+
+   키는 알아본 서비스에만 보내요. (Gemini 키를 다른 회사로 보내 보지 않음)
+2. 그 서비스의 모델 목록(`…/models`)에서 싸고 빠른 모델을 골라요. (Gemini 는 flash, OpenAI 는 mini)
+3. 아주 짧은 질문 하나로 답이 오는지 확인하고 저장해요.
+
+**고급 설정**에서 모델을 바꾸거나, OpenAI 방식(chat/completions)을 지원하는 다른 서비스 주소를 직접 넣을 수 있어요.
+
+키가 없는 사람에게는 화면에서 **Gemini 무료 키 받는 법**(Google AI Studio → API 키 만들기 → 붙여 넣기)을 안내해요.
+ChatGPT·Gemini 앱 구독은 API 와 별개라서 구독만으로는 키가 생기지 않아요.
 
 ## 저장과 보안
 
