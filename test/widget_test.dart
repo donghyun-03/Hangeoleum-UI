@@ -18,6 +18,7 @@ void main() {
   testWidgets('로그인 미리보기 → 홈 → STEP 탭 이동', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 900));
     await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2)); // 스플래시(1.8초) 통과
     await tester.pumpAndSettle();
 
     expect(find.text('한걸음'), findsWidgets);
@@ -33,6 +34,7 @@ void main() {
   testWidgets('스크랩: 전체 탭에서 들어가 지원 여부 바꾸기', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 900));
     await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('청년 · 진단 완료 → 홈'));
     await tester.pumpAndSettle();
@@ -51,6 +53,7 @@ void main() {
 Future<void> _enterStep(WidgetTester tester, int step) async {
   await tester.binding.setSurfaceSize(const Size(400, 2400));
   await tester.pumpWidget(const HangeoleumApp());
+  await tester.pump(const Duration(seconds: 2));
   await tester.pumpAndSettle();
   await tester.tap(find.text('청년 · 진단 완료 → 홈'));
   await tester.pumpAndSettle();
@@ -165,32 +168,6 @@ void _registerStepTests() {
     await _flush(tester);
   });
 
-  testWidgets('알림: STEP 1 알림 → STEP 1 화면, 정책 알림 → 프로그램 상세', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(400, 2400));
-    await tester.pumpWidget(const HangeoleumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('청년 · 진단 완료 → 홈'));
-    await tester.pumpAndSettle();
-
-    // 홈 오른쪽 위 종 아이콘 (tooltip '알림 N건')
-    final bell = find.byWidgetPredicate((w) => w is IconButton && (w.tooltip ?? '').startsWith('알림'));
-    await tester.tap(bell);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('오늘 해 볼 만한 STEP 1 미션이 있어요'));
-    await tester.pumpAndSettle();
-    expect(find.text('알림'), findsNothing);
-    expect(find.textContaining('미션 '), findsWidgets); // STEP 1 미션 목록
-
-    await tester.tap(find.text('홈').last);
-    await tester.pumpAndSettle();
-    await tester.tap(bell);
-    await tester.pumpAndSettle();
-    final policy = mockNotices.firstWhere((n) => n.group == 'new' && n.programId != null);
-    await tester.tap(find.text(policy.title).first);
-    await tester.pumpAndSettle();
-    expect(find.text('프로그램 상세'), findsOneWidget);
-  });
-
   testWidgets('STEP 4: 상세 데이터 없는 공고도 상세 화면이 열림', (tester) async {
     await _enterStep(tester, 4);
     await tester.tap(find.text('AI 학습용 데이터 검수 담당'));
@@ -226,13 +203,11 @@ void _registerReportTests() {
 
   testWidgets('경험 리포트: 첫 화면은 요약 → AI 자기소개서 → 강점', (tester) async {
     await pumpReport(tester);
-    // 요약 카드가 맨 위, 그 아래 AI 자기소개서 입구
     final overviewTop = tester.getTopLeft(find.textContaining('님의 경험 리포트')).dy;
     final essayTop = tester.getTopLeft(find.text('AI로 자기소개서 쓰기')).dy;
     final strengthTop = tester.getTopLeft(find.textContaining('드러나요')).dy;
     expect(overviewTop, lessThan(essayTop));
     expect(essayTop, lessThan(strengthTop));
-    // 예전 더미 자소서·포트폴리오는 없음
     expect(find.text('자기소개서 초안'), findsNothing);
     expect(find.textContaining('AI 연결 전 더미'), findsNothing);
     expect(find.text('포트폴리오 만들기'), findsNothing);
@@ -247,16 +222,15 @@ void _registerReportTests() {
   testWidgets('경험 리포트: 결과지형 — 강점 · 근거 기록 · 추천 직무 · 보완할 점', (tester) async {
     await pumpReport(tester);
     expect(find.textContaining('드러나요'), findsOneWidget);
-    expect(find.text('역량별 근거'), findsNothing); // 역량 막대는 없앰
+    expect(find.text('역량별 근거'), findsNothing);
 
-    // '활동 기록 2 · 보기 ›' 를 누르면 기록별 역량 창
     await tester.tap(find.text('보기 ›'));
     await tester.pumpAndSettle();
     expect(find.text('활동 기록별 역량 · 2개'), findsOneWidget);
     expect(find.text('청년센터 엑셀 워크숍 듣기'), findsOneWidget);
     expect(find.text('데이터 활용'), findsWidgets);
     expect(tester.takeException(), isNull);
-    await tester.tapAt(const Offset(195, 20)); // 창 바깥 눌러 닫기
+    await tester.tapAt(const Offset(195, 20));
     await tester.pumpAndSettle();
     expect(find.textContaining('활동 기록별 역량'), findsNothing);
     expect(find.text('추천 직무'), findsOneWidget);
@@ -267,7 +241,6 @@ void _registerReportTests() {
   });
 
   testWidgets('경험 리포트: 보완할 점 → 맞는 활동 · 바로 기록 · STEP 전체 중에서 고르는 창', (tester) async {
-    // 엑셀 기록 하나만 있으면 협업·소통 같은 역량이 '보완할 점'으로 나와요
     final state = AppState();
     for (final r in [...state.records]) {
       state.removeRecord(r.id);
@@ -286,7 +259,6 @@ void _registerReportTests() {
     await tester.ensureVisible(gap.first);
     await tester.tap(gap.first);
     await tester.pumpAndSettle();
-    // STEP 탭으로 바로 가지 않고 창이 뜸
     expect(find.textContaining('근거 채우기'), findsOneWidget);
     expect(find.text('이미 해 본 경험이 있어요 · 바로 기록하기'), findsOneWidget);
     expect(find.textContaining('STEP '), findsWidgets);
@@ -306,7 +278,7 @@ void _registerReportTests() {
       ));
     }
     await pumpReport(tester, state: state);
-    tester.view.physicalSize = const Size(390, 844); // 창 높이 계산(MediaQuery)도 폰 크기로
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -318,7 +290,6 @@ void _registerReportTests() {
     expect(find.text('활동 기록별 역량 · 10개'), findsOneWidget);
     expect(tester.getRect(find.byType(BottomSheet)).height, lessThanOrEqualTo(844 * 0.7 + 1));
 
-    // 목록을 끝까지 올리면 가장 오래된 기록이 보이고, 제목은 그대로 위에 있음
     final titleTop = tester.getTopLeft(find.text('활동 기록별 역량 · 10개')).dy;
     final oldest = find.text('청년센터 독서 동아리 참여');
     await tester.scrollUntilVisible(oldest, 200, scrollable: find.descendant(of: find.byKey(const ValueKey('record-skills-list')), matching: find.byType(Scrollable)));

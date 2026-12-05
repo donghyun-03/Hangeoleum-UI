@@ -257,32 +257,36 @@ class _SignupScreenState extends State<SignupScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      AppButton(label: _busy ? '가입 중…' : '가입하기', onPressed: _busy ? null : _submit),
-                      const SizedBox(height: 4),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 16),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '이미 계정이 있나요? ',
-                              style: AppText.small.copyWith(fontSize: 12.5),
-                            ),
-                            GestureDetector(
-                              onTap: () => Navigator.pushNamed(context, Routes.login),
-                              child: Text(
-                                '로그인',
-                                style: AppText.body.copyWith(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.black,
-                                ),
+                      AppButton(
+                        label: _busy ? '가입 중…' : '가입하기',
+                        onPressed: _busy ? null : _submit,
+                      ),
+                      SizedBox(
+                        height: (viewport.maxHeight * 0.015).clamp(8.0, 14.0),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '이미 계정이 있나요? ',
+                            style: AppText.small.copyWith(fontSize: 12.5),
+                          ),
+                          GestureDetector(
+                            onTap: () => Navigator.pushNamed(context, Routes.login),
+                            child: Text(
+                              '로그인',
+                              style: AppText.body.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.black,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 25)
+                      SizedBox(
+                        height: (viewport.maxHeight * 0.015).clamp(8.0, 16.0),
+                      ),
                     ],
                   ),
                 ),

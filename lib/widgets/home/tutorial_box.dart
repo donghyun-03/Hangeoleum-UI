@@ -161,12 +161,32 @@ class _StepPage extends StatelessWidget {
           Row(
             children: [
               if (step.id != 'howto') ...[
+                // 건너뛰기: 초록이 아니라 회색 테두리 + 검정 글자
                 Expanded(
-                  child: AppButton(
-                    label: '건너뛰기',
-                    small: true,
-                    variant: ButtonVariant.outline,
-                    onPressed: () => context.read<AppState>().skipTutorialStep(step.id),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () => context.read<AppState>().skipTutorialStep(step.id),
+                      style: TextButton.styleFrom(
+                        backgroundColor: AppColors.paper,
+                        foregroundColor: AppColors.ink,
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: const StadiumBorder(
+                          side: BorderSide(color: Color(0xFFBFC4C9)),
+                        ),
+                      ),
+                      child: const Text(
+                        '건너뛰기',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -251,6 +271,6 @@ Future<void> _askLikes(BuildContext context) async {
       },
     ),
   );
-  ctrl.dispose();
+  // 창이 닫히는 동안에도 입력칸이 컨트롤러를 쓰므로 여기서 dispose 하지 않습니다.
   if (saved == true && picked.isNotEmpty) state.setLikes(picked.toList());
 }

@@ -1,4 +1,6 @@
 // 검색(전체) 탭 — 모든 기능을 찾아 해당 화면으로 이동
+// 맨 위: 검색창 → 프로필 카드(홈에서 옮겨옴: 내 정보 · 개인 정보 수정 · 목표·진단 기준 변경) → 전체 서비스
+// 검색할 때는 '내 정보' · '개인 정보 수정' · '목표·진단 기준 변경'도 결과에 나옵니다.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,9 +12,12 @@ import '../../services/llm_client.dart' show hasLlmKey;
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../profile/profile_edit_screen.dart';
 
 class AllScreen extends StatefulWidget {
-  const AllScreen({super.key});
+  const AllScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   State<AllScreen> createState() => _AllScreenState();
@@ -51,6 +56,13 @@ class _AllScreenState extends State<AllScreen> {
         '경험 리포트 · 포트폴리오 · 자기소개서',
         () => AppNav.toComingSoon(context, '내 경험 정리'),
       ),
+      if (!state.isInstitution)
+        (
+          Icons.flag_outlined,
+          '미션',
+          '소소한 미션 도전',
+          () => _goTab(MainTab.step, step: 1),
+        ),
       (
         Icons.emoji_events_outlined,
         '활동',
@@ -81,12 +93,6 @@ class _AllScreenState extends State<AllScreen> {
         '맞춤 알림 · 마감 임박 소식',
         () => Navigator.pushNamed(context, Routes.notifications),
       ),
-      (
-        Icons.person_outline,
-        '내 정보',
-        '프로필 · 관심 분야 · 알림 설정',
-        () => Navigator.pushNamed(context, Routes.profile),
-      ),
       if (!state.isInstitution)
         (
           Icons.key_outlined,
@@ -102,9 +108,35 @@ class _AllScreenState extends State<AllScreen> {
           () => Navigator.pushNamed(context, Routes.programRegister),
         ),
     ];
-    final shownServices = services
-        .where((s) => q.isEmpty || '${s.$2} ${s.$3}'.contains(q))
-        .toList();
+    // 검색할 때만 나오는 바로가기 (평소에는 프로필 카드에 있어서 목록에는 안 보입니다)
+    final searchOnly = <(IconData, String, String, VoidCallback)>[
+      (
+        Icons.person_outline,
+        '내 정보',
+        '프로필 보기',
+        () => Navigator.pushNamed(context, Routes.profile),
+      ),
+      (
+        Icons.manage_accounts_outlined,
+        '개인 정보 수정',
+        '내 정보 · 관심 분야 수정',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ProfileEditScreen()),
+        ),
+      ),
+      if (!state.isInstitution)
+        (
+          Icons.tune,
+          '목표·진단 기준 변경',
+          '목표 직무 · 진단 기준 다시 정하기 (목표/진단 기준 변경)',
+          () => Navigator.pushNamed(context, Routes.diagnosisEdit),
+        ),
+    ];
+    final shownServices = [
+      ...services,
+      if (q.isNotEmpty) ...searchOnly,
+    ].where((s) => q.isEmpty || '${s.$2} ${s.$3}'.contains(q)).toList();
     final results = q.isEmpty
         ? <Opportunity>[]
         : mockOpportunities.where((o) => o.title.contains(q)).toList();
@@ -117,7 +149,9 @@ class _AllScreenState extends State<AllScreen> {
         titleSpacing: 20,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(12),
+        controller: widget.scrollController,
+        // 다른 탭 화면과 같은 좌우 여백(20)
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         children: [
           SearchField(
             controller: _search,
@@ -125,95 +159,8 @@ class _AllScreenState extends State<AllScreen> {
             onChanged: (_) => setState(() {}),
           ),
           if (q.isEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 20, bottom: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    '나에게 맞는 추천',
-                    style: AppText.bodyBold.copyWith(fontSize: 16),
-                  ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    hoverColor: AppColors.soft,
-                    onTap: () => _goTab(MainTab.step, step: 3),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        '더보기',
-                        style: AppText.caption.copyWith(fontSize: 12.5),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: 120,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: 4,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, i) {
-                  final o = mockOpportunities[i];
-                  return SizedBox(
-                    width: 180,
-                    child: Material(
-                      color: AppColors.soft,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => AppNav.toProgramDetail(context, o.id),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.paper,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  kindLabel[o.kind]!,
-                                  style: AppText.caption.copyWith(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                o.title,
-                                style: AppText.bodyBold.copyWith(fontSize: 15),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${o.ddayLabel} · ${o.region}',
-                                style: AppText.caption.copyWith(fontSize: 12),
-                                maxLines: 1, // '오늘 마감 · 지역'처럼 길어져도 카드 높이 안에서 한 줄
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
+            const SizedBox(height: 14),
+            const _ProfileCard(),
           ],
           if (results.isNotEmpty) ...[
             SectionTitle('활동 · 채용', aside: '${results.length}건'),
@@ -263,7 +210,7 @@ class _AllScreenState extends State<AllScreen> {
                 for (var i = 0; i < shownServices.length; i++) ...[
                   if (i > 0) const Divider(height: 1),
                   ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    contentPadding: EdgeInsets.zero,
                     leading: Container(
                       width: 44,
                       height: 44,
@@ -292,6 +239,223 @@ class _AllScreenState extends State<AllScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+
+/// 홈에서 옮겨온 프로필 카드.
+/// 위: 아바타 · 이름 · 목표 뱃지(이름 아래) · '내 정보 ›' (여기를 눌러야 내 정보)
+/// 아래: 빠른 설정 2분할 (개인 정보 수정 | 목표·진단 기준 변경). 기관은 진단 기준이 없어 '개인 정보 수정'만 보입니다.
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard();
+
+  // 이름 줄(22) + 간격(6) + 목표 뱃지(22) = 50. 아바타를 이 높이에 맞춥니다.
+  static const double _nameHeight = 22;
+  static const double _badgeHeight = 22;
+  static const double _gap = 6;
+  static const double _avatarSize = _nameHeight + _gap + _badgeHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final user = state.user;
+    final isInstitution = state.isInstitution;
+
+    // 청년: 성을 뺀 이름 + 님 (예: 김민우 → 민우님). 기관: 기관 이름 그대로.
+    final givenName = user.name.length > 1 ? user.name.substring(1) : user.name;
+    final displayName = isInstitution ? user.name : '$givenName님';
+    final avatarText = user.name.isEmpty ? '?' : user.name.substring(0, 1);
+    final targetLabel = isInstitution ? null : state.readiness.target.label;
+
+    void openEdit() => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ProfileEditScreen()),
+        );
+
+    return AppCard(
+      margin: EdgeInsets.zero,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 20, 14, 20),
+            child: Row(
+              children: [
+                Container(
+                  width: _avatarSize,
+                  height: _avatarSize,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: AppColors.greenLight,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    avatarText,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.greenDark,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                // 이름 아래에 목표(기업·직무) 뱃지
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: _nameHeight,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.h2.copyWith(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              height: 1.0,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (targetLabel != null) ...[
+                        const SizedBox(height: _gap),
+                        // 태그는 글자 길이만큼만 (옆으로 늘리지 않음)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            height: _badgeHeight,
+                            padding: const EdgeInsets.symmetric(horizontal: 9),
+                            decoration: BoxDecoration(
+                              color: AppColors.soft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Center(
+                              widthFactor: 1,
+                              child: Text(
+                                '$targetLabel 목표',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.caption.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.muted,
+                                  height: 1.0,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                // '내 정보'를 눌러야 내 정보 화면으로 들어갑니다. (카드 전체는 눌러도 반응 없음)
+                InkWell(
+                  onTap: () => Navigator.pushNamed(context, Routes.profile),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 0, 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '내 정보',
+                          style: AppText.caption.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right,
+                          size: 20,
+                          color: AppColors.dim,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Container(
+            color: AppColors.soft.withValues(alpha: 0.6),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _QuickAction(
+                      icon: Icons.manage_accounts_outlined,
+                      label: '개인 정보 수정',
+                      onTap: openEdit,
+                    ),
+                  ),
+                  if (!isInstitution) ...[
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      child: _QuickAction(
+                        icon: Icons.tune,
+                        label: '목표·진단 기준 변경',
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          Routes.diagnosisEdit,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 17, color: AppColors.muted),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.bodyBold.copyWith(
+                  fontSize: 13,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

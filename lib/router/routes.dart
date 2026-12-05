@@ -16,6 +16,7 @@ import '../screens/common/coming_soon_screen.dart';
 import '../screens/home/diagnosis_edit_screen.dart';
 import '../screens/home/readiness_detail_screen.dart';
 import '../screens/institution/program_register_screen.dart';
+import '../screens/splash/splash_screen.dart';
 import '../screens/notification/notification_screen.dart';
 import '../screens/onboarding/diagnosis_screen.dart';
 import '../screens/profile/ai_settings_screen.dart';
@@ -36,6 +37,7 @@ class Routes {
   Routes._();
 
   // 인증·온보딩
+  static const splash = '/splash'; // 앱 시작 화면
   static const login = '/login';
   static const signup = '/signup';
   static const diagnosis = '/diagnosis'; // AI 대화 니즈 진단
@@ -81,6 +83,7 @@ class Routes {
 Route<dynamic> onGenerateRoute(RouteSettings settings) {
   final args = settings.arguments;
   final Widget page = switch (settings.name) {
+    '/' || Routes.splash => const SplashScreen(),
     Routes.login => const LoginScreen(),
     Routes.signup => const SignupScreen(),
     Routes.diagnosis => const DiagnosisScreen(),
@@ -111,6 +114,7 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
     Routes.comingSoon => ComingSoonScreen(title: (args as String?) ?? '준비 중'),
     _ => ComingSoonScreen(title: settings.name ?? '알 수 없는 화면'),
   };
+  
   return MaterialPageRoute(builder: (_) => page, settings: settings);
 }
 

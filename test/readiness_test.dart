@@ -446,44 +446,47 @@ void main() {
     expect(state.stage, UserStage.social);
   });
 
-  testWidgets('홈: 나의 역량 펼치기 → 5개 항목·채우면 좋은 것 → 자세히 보기', (tester) async {
+  testWidgets('홈: 나의 역량(기본 접힘) → 5개 항목 펼치기·접기 → 준비도 자세히 보기', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 2000));
     await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('청년 · 진단 완료 → 홈'));
     await tester.pumpAndSettle();
 
     expect(find.text('나의 역량'), findsOneWidget);
-    expect(find.textContaining('지금 채우면 좋은 것 ·'), findsOneWidget);
-    await tester.tap(find.text('준비도'));
+    expect(find.text('준비도 자세히 보기'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('능력치 펼치기'));
     await tester.pumpAndSettle();
     for (final label in ['포트폴리오', '성적', '어학', '직무 역량', '자격증']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(find.text('지금 채우면 좋은 것'), findsOneWidget);
 
-    await tester.tap(find.text('자세히 보기 ›'));
+    await tester.tap(find.bySemanticsLabel('능력치 접기'));
     await tester.pumpAndSettle();
-    expect(find.text('준비도 자세히 보기'), findsOneWidget);
+
+    await tester.tap(find.text('준비도 자세히 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('준비도 자세히 보기'), findsWidgets);
     expect(find.text('가장 먼저'), findsOneWidget);
   });
 
   testWidgets('홈 튜토리얼 박스: 좌우로 넘기고 건너뛰고 닫는다', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 2000));
     await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('청년 · 진단 완료 → 홈'));
     await tester.pumpAndSettle();
 
     expect(find.text('시작 가이드'), findsOneWidget);
-    // 진단에서 "포트폴리오만 있어요" → 첫 카드가 포트폴리오 (기록이 이미 있어도)
     expect(find.text('포트폴리오를 넣어 주세요!'), findsOneWidget);
     await tester.drag(find.text('포트폴리오를 넣어 주세요!'), const Offset(-350, 0));
     await tester.pumpAndSettle();
     expect(find.text('학점 넣기'), findsOneWidget);
     await tester.drag(find.text('학점 넣기'), const Offset(-350, 0));
     await tester.pumpAndSettle();
-    // 진단에서 어학 성적이 없다고 했으면 어학 카드는 안 나오고, IT 대기업 기준은 자격증도 봐서 자격증 카드
     expect(find.text('어학 성적 넣기'), findsNothing);
     expect(find.text('자격증 넣기'), findsOneWidget);
     await tester.drag(find.text('자격증 넣기'), const Offset(350, 0));
@@ -502,6 +505,7 @@ void main() {
   testWidgets('진단 화면: 나중에 하기 → 홈(기본값)에 진단 가이드', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 2000));
     await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('청년 · 진단 전 → AI 대화'));
     await tester.pumpAndSettle();
@@ -509,6 +513,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('나의 역량'), findsOneWidget);
     expect(find.text('내 기준 정하기'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5)); // 진단 화면 말풍선 타이머 정리
+    await tester.pump(const Duration(seconds: 5));
   });
 }

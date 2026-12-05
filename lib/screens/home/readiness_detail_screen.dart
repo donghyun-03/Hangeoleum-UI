@@ -12,8 +12,16 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/home/readiness_card.dart';
 
-class ReadinessDetailScreen extends StatelessWidget {
+class ReadinessDetailScreen extends StatefulWidget {
   const ReadinessDetailScreen({super.key});
+
+  @override
+  State<ReadinessDetailScreen> createState() => _ReadinessDetailScreenState();
+}
+
+class _ReadinessDetailScreenState extends State<ReadinessDetailScreen> {
+  // 러프 기준 안내를 X 로 닫았는지. 이 화면이 열려 있는 동안만 기억하고, 나갔다 들어오면 다시 뜹니다.
+  bool _basisClosed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -25,37 +33,95 @@ class ReadinessDetailScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('준비도 자세히 보기')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+  padding: const EdgeInsets.only(top: 20),
+  children: [
+    // 기존 내용: 좌우 여백 유지
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('준비도 ${r.score}점 · ${r.levelLabel}', style: AppText.h2),
           const SizedBox(height: 4),
-          Text('기준: ${r.target.label} · ${r.source == ReadinessSource.ai ? 'AI 판단' : '기본 계산'}', style: AppText.caption),
+          Text(
+            '기준: ${r.target.label} · ${r.source == ReadinessSource.ai ? 'AI 판단' : '기본 계산'}',
+            style: AppText.caption,
+          ),
           if (r.summary != null) ...[
             const SizedBox(height: 8),
             Text(r.summary!, style: AppText.small),
           ],
           const SizedBox(height: 16),
-          _BasisCard(result: r),
-          for (final a in areas) _AreaDetail(area: a, highlight: a.area == weakest),
-          const SizedBox(height: 8),
+          _BasisCard(
+            result: r,
+            closed: _basisClosed,
+            onClose: () => setState(() => _basisClosed = true),
+          ),
+          for (var i = 0; i < areas.length; i++)
+            _AreaDetail(
+              key: ValueKey(areas[i].area),
+              area: areas[i],
+              highlight: areas[i].area == weakest,
+              initiallyExpanded: i == 0,
+            ),
+        ],
+      ),
+    ),
+
+    // 구분선: 화면 가로 전체
+    const SizedBox(height: 40),
+    const Divider(
+      height: 1,
+      thickness: 1,
+      color: AppColors.line,
+    ),
+
+    // 회색 배경: 화면 가로 전체
+    // 회색 배경: 화면 가로 전체
+    Container(
+      width: double.infinity,
+      color: AppColors.soft,
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        MediaQuery.paddingOf(context).bottom +
+            (MediaQuery.sizeOf(context).height * 0.04).clamp(24.0, 48.0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           const SectionTitle('준비도는 이렇게 계산해요'),
+          const SizedBox(height: 8),
           _HowItWorks(result: r),
         ],
       ),
+    ),
+  ],
+),
     );
   }
 }
 
 /// 어떤 기준으로 봤는지: 관심기업 공고(크롤링) 또는 러프 기준. 지원 자격(학력 등)도 여기서 먼저 보여 줘요.
 class _BasisCard extends StatelessWidget {
-  const _BasisCard({required this.result});
+  const _BasisCard({
+    required this.result,
+    required this.closed,
+    required this.onClose,
+  });
   final ReadinessResult result;
+
+  /// 러프 기준 안내를 X 로 닫았는지 (공고 기준일 때는 쓰지 않음)
+  final bool closed;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final t = result.target;
     final p = t.posting;
+    if (p == null && closed) return const SizedBox.shrink();
     return AppCard(
       color: p == null ? AppColors.soft : AppColors.greenLight,
       child: Column(
@@ -64,7 +130,17 @@ class _BasisCard extends StatelessWidget {
           Row(children: [
             TagBadge(p == null ? '러프 기준' : '관심기업 공고 기준', tone: p == null ? BadgeTone.gray : BadgeTone.green),
             const Spacer(),
-            if (p != null) Text('${p.source} · ${p.fetchedAt}', style: AppText.caption),
+            if (p != null)
+              Text('${p.source} · ${p.fetchedAt}', style: AppText.caption)
+            else
+              InkWell(
+                onTap: onClose,
+                borderRadius: BorderRadius.circular(12),
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 18, color: AppColors.muted),
+                ),
+              ),
           ]),
           const SizedBox(height: 8),
           if (p != null) ...[
@@ -144,14 +220,33 @@ class _RequestRow extends StatelessWidget {
   }
 }
 
-class _AreaDetail extends StatelessWidget {
-  const _AreaDetail({required this.area, required this.highlight});
+/// 역량 한 개: 이름 · 상태 · 점수 · 비중까지는 그대로 보이고,
+/// 그 밑에 "| 할 일" 토글(옛 버튼 내용)을 눌러야 부족한 점 · 반영된 근거 등이 펼쳐집니다.
+/// 맨 위 역량만 처음에 열려 있어요.
+class _AreaDetail extends StatefulWidget {
+  const _AreaDetail({
+    super.key,
+    required this.area,
+    required this.highlight,
+    this.initiallyExpanded = false,
+  });
 
   final AreaResult area;
   final bool highlight;
+  final bool initiallyExpanded;
+
+  @override
+  State<_AreaDetail> createState() => _AreaDetailState();
+}
+
+class _AreaDetailState extends State<_AreaDetail> {
+  late bool _open = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
+    final area = widget.area;
+    final highlight = widget.highlight;
+
     return AppCard(
       color: highlight ? AppColors.greenLight : null,
       child: Column(
@@ -176,6 +271,50 @@ class _AreaDetail extends StatelessWidget {
             style: AppText.caption,
           ),
           const SizedBox(height: 10),
+          // 토글: 왼쪽 세로 막대(|) + 할 일 문구 + 펼침 화살표
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+              decoration: const BoxDecoration(
+                border: Border(left: BorderSide(color: AppColors.green, width: 3)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      area.nextAction,
+                      style: AppText.bodyBold.copyWith(fontSize: 13.5, height: 1.35),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    _open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                    size: 22,
+                    color: AppColors.subtle,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: _open ? _buildDetail(context, area) : const SizedBox(width: double.infinity),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetail(BuildContext context, AreaResult area) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text('부족한 점', style: AppText.caption.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           if (area.gaps.isEmpty)
@@ -191,17 +330,20 @@ class _AreaDetail extends StatelessWidget {
             for (final e in area.evidence) _Bullet('${e.title} (${e.kind})'),
           const SizedBox(height: 8),
           Text(area.howScored, style: AppText.caption.copyWith(fontSize: 11)),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () => _goFill(context, area.area),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.greenDark,
-                side: const BorderSide(color: AppColors.greenLine),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          const SizedBox(height: 8),
+          // 옛 버튼이 하던 일(입력하러 가기)은 여기로 옮겼어요.
+          InkWell(
+            onTap: () => _goFill(context, area.area),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                '이 항목 채우러 가기 ›',
+                style: AppText.caption.copyWith(
+                  color: AppColors.greenDark,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              child: Text(area.nextAction, textAlign: TextAlign.center),
             ),
           ),
         ],

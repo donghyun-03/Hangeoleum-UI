@@ -12,7 +12,16 @@ class MainTabs extends ChangeNotifier {
   int _step = 1;
   int get step => _step;
 
+  /// 같은 탭을 다시 눌렀을 때 맨 위로 스크롤하기 위한 카운터
+  int _reselectCount = 0;
+  int get reselectCount => _reselectCount;
+
   void go(MainTab tab, {int? step}) {
+    if (_tab == tab && (step == null || _step == step)) {
+      _reselectCount++;
+      notifyListeners();
+      return;
+    }
     _tab = tab;
     if (step != null) _step = step;
     notifyListeners();

@@ -15,7 +15,9 @@ import 'essay_screen.dart';
 import 'saved_essays_screen.dart';
 
 class RecordListScreen extends StatefulWidget {
-  const RecordListScreen({super.key});
+  const RecordListScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   State<RecordListScreen> createState() => _RecordListScreenState();
@@ -129,6 +131,7 @@ class _RecordListScreenState extends State<RecordListScreen>
                       desc: '오늘 한 일을 짧게라도 남겨 보세요.',
                     )
                   : ListView(
+                      controller: widget.scrollController,
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 104),
                       children: [
                         SearchField(
@@ -147,6 +150,7 @@ class _RecordListScreenState extends State<RecordListScreen>
                           for (var i = 0; i < shown.length; i++)
                             RecordCard(
                               record: shown[i],
+                              // 검색 중에는 순서 번호를 숨김
                               order: q.isEmpty
                                   ? '${i + 1}/${shown.length}'
                                   : null,
