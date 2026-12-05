@@ -651,31 +651,44 @@ class _SourceFooter extends StatelessWidget {
             style: AppText.caption,
           ),
           for (final url in links)
-            InkWell(
-              onTap: () => _openLink(
-                context,
-                url,
-                fallbackMessage: '원문 링크를 복사했어요. 브라우저에 붙여 넣어 열어 주세요',
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    const Icon(Icons.link, size: 15, color: AppColors.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.link, size: 15, color: AppColors.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      url,
+                      style: AppText.caption.copyWith(color: AppColors.muted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: url));
+                      if (context.mounted) {
+                        showToast(context, '원문 링크를 복사했어요');
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       child: Text(
-                        '원문 보기 · $url',
+                        '원문 복사',
                         style: AppText.caption.copyWith(
-                          color: AppColors.muted,
-                          decoration: TextDecoration.underline,
+                          color: AppColors.greenDark,
+                          fontWeight: FontWeight.w700,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -778,6 +791,20 @@ String _comma(int n) =>
 String _minutes(int m) =>
     m < 60 ? '$m분' : (m % 60 == 0 ? '${m ~/ 60}시간' : '${m ~/ 60}시간 ${m % 60}분');
 
+List<String> _sourceUrls(ProgramDetail p) {
+  final raw = <String>[
+    if (p.linkUrl != null && p.linkUrl!.trim().isNotEmpty) p.linkUrl!.trim(),
+    for (final u in p.refUrls)
+      if (u.trim().isNotEmpty) u.trim(),
+  ];
+
+  final unique = <String>[];
+  for (final u in raw) {
+    if (!unique.contains(u)) unique.add(u);
+  }
+  return unique;
+}
+
 /// 하단 신청 버튼 (마감 · 신청 링크 · 원문 링크 · 안내 중 하나)
 Widget _applyButton(BuildContext context, ProgramDetail p, bool closed) {
   if (closed) return const AppButton(label: '모집이 마감됐어요', onPressed: null);
@@ -792,17 +819,76 @@ Widget _applyButton(BuildContext context, ProgramDetail p, bool closed) {
       ),
     );
   }
-  if (p.linkUrl != null) {
+  final sourceUrls = _sourceUrls(p);
+  if (sourceUrls.length == 1) {
     return AppButton(
       label: '공고 원문 보기',
       icon: Icons.open_in_new,
       variant: ButtonVariant.outline,
       onPressed: () => _openLink(
         context,
-        p.linkUrl!,
+        sourceUrls.first,
         fallbackMessage: '원문 링크를 복사했어요. 신청 방법은 원문에서 확인해 주세요',
       ),
     );
   }
+  if (sourceUrls.length >= 2) {
+    return AppButton(
+      label: '공고 원문 보기',
+      icon: Icons.open_in_new,
+      variant: ButtonVariant.outline,
+      onPressed: () => _openSourcePicker(context, sourceUrls),
+    );
+  }
   return const AppButton(label: '아래 신청 방법을 확인해 주세요', onPressed: null);
+}
+
+Future<void> _openSourcePicker(BuildContext context, List<String> urls) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Text(
+                '열어 볼 공고 원문을 선택해 주세요',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            for (var i = 0; i < urls.length; i++)
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: Text(_sourceTileTitle(urls[i], index: i)),
+                subtitle: Text(
+                  urls[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await _openLink(
+                    context,
+                    urls[i],
+                    fallbackMessage: '원문 링크를 복사했어요. 신청 방법은 원문에서 확인해 주세요',
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _sourceTileTitle(String rawUrl, {required int index}) {
+  final uri = Uri.tryParse(rawUrl);
+  final host = uri?.host.replaceFirst('www.', '') ?? '';
+  if (host.isEmpty) return '원문 링크 ${index + 1}';
+  return '원문 링크 ${index + 1} · $host';
 }
