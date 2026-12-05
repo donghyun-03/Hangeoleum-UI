@@ -103,7 +103,7 @@ class DiagnosisEditScreen extends StatelessWidget {
         ),
       ),
     );
-    ctrl.dispose();
+    // 창이 닫히는 동안에도 입력칸이 컨트롤러를 쓰므로 여기서 dispose 하지 않습니다.
     if (picked == null) return;
     state.updateDiagnosisAnswer(q.slotKey, picked);
   }

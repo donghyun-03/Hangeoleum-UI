@@ -90,8 +90,7 @@ Future<Certificate?> showCertificateDialog(BuildContext context) async {
   );
   final name = nameCtrl.text.trim();
   final year = int.tryParse(yearCtrl.text);
-  nameCtrl.dispose();
-  yearCtrl.dispose();
+  // 창이 닫히는 동안에도 입력칸이 컨트롤러를 쓰므로 여기서 dispose 하지 않습니다.
   if (saved != true || name.isEmpty) return null;
   return Certificate(name: name, year: year);
 }

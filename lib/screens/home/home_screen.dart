@@ -1,6 +1,6 @@
 // 메인(홈) — 구조 3안: 부족한 것만 추천
-// 나의 역량(원형 준비도 + 지금 채우면 좋은 것, 눌러서 세부 역량 펼침. 준비도·5개 항목은 AI 판단) / 튜토리얼 박스 / 나의 활동(STEP 낮은 순) / AI 추천 활동 순서로 표시합니다.
-// 프로필(내 정보)은 홈이 아니라 '전체' 탭 맨 위 프로필 카드로 옮겼습니다. 앱바 오른쪽에는 알림 벨이 있습니다.
+// 나의 역량(큰 원형 준비도 + 점수별 문구 + 준비도 자세히 보기 + 능력치 펼치기. 준비도·5개 항목은 AI 판단) / 튜토리얼 박스 / 나의 활동(STEP 낮은 순) / AI 추천 활동 순서로 표시합니다.
+// 프로필(내 정보)은 홈이 아니라 '전체' 탭 맨 위 프로필 카드로 옮겼습니다. 알림 벨은 없앴습니다.
 // 활동: STEP 1 미션, STEP 2 승인된 팀 활동, STEP 3·4 지원했거나 '활동에 추가'한 공고를 모아 보여줍니다.
 // 활동을 완료(체크)하면 "활동을 기록할까요?" 를 묻고, 예를 누르면 제목에 활동 이름이 들어간 기록 쓰기로 갑니다.
 
@@ -10,7 +10,6 @@ import 'package:provider/provider.dart';
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
 import '../../models/team_models.dart';
-import '../../router/main_tabs.dart';
 import '../../router/routes.dart';
 import '../profile/profile_screen.dart' show ProfileFocus;
 import '../record/record_write_screen.dart';
@@ -23,12 +22,13 @@ import '../../widgets/home/recommended_section.dart';
 import '../../widgets/home/tutorial_box.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final unread = state.unreadCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -49,19 +49,9 @@ class HomeScreen extends StatelessWidget {
             const Text('한걸음'),
           ],
         ),
-        actions: [
-          // 알림 벨 (시안: 빨간 점 없이 단색). 읽지 않은 개수는 툴팁으로만 알려 줍니다.
-          IconButton(
-            tooltip: '알림 $unread건',
-            onPressed: () {
-              Navigator.pushNamed(context, Routes.notifications);
-            },
-            icon: const Icon(Icons.notifications_none),
-          ),
-          const SizedBox(width: 4),
-        ],
       ),
       body: ListView(
+        controller: scrollController,
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         children: [
           if (state.isInstitution)
@@ -251,8 +241,10 @@ class _YouthHome extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 나의 역량: 처음엔 준비도만 보이고, 눌러야 5개 항목이 펼쳐집니다.
-        // 준비도·항목·지금 채우면 좋은 것은 AI 판단 (키가 없으면 규칙 계산). 기준은 진단 답에서 읽습니다.
+        // 나의 역량: 위에 여백을 두어 조금 아래에서 시작합니다.
+        // 큰 원형 준비도 + 점수별 문구 → 준비도 자세히 보기 → 눌러서 능력치 펼침.
+        // 준비도·항목은 AI 판단 (키가 없으면 규칙 계산). 기준은 진단 답에서 읽습니다.
+        const SizedBox(height: 20),
         _SectionHeader(
           title: '나의 역량',
           trailing: InkWell(
@@ -649,25 +641,22 @@ void _openArea(BuildContext context, ReadinessArea area) {
   }
 }
 
-/// "지금 채우면 좋은 것" 을 누르면: 그 항목을 채울 수 있는 곳으로.
-/// 항목이 아닌 안내(규칙 계산의 생활 리듬·사람 만나기)는 STEP 탭으로 보냅니다.
-void _openFill(BuildContext context, ReadinessResult r) {
-  if (r.fillTitle == null) {
-    if (r.stage == UserStage.rhythm) {
-      context.read<MainTabs>().go(MainTab.step, step: 1);
-      return;
-    }
-    if (r.stage == UserStage.social) {
-      context.read<MainTabs>().go(MainTab.step, step: 2);
-      return;
-    }
+/// 준비도 점수별 문구 (주요 문구 / 보조 문구).
+///  80점 이상 / 60~79 / 60 미만
+({String title, String note}) _readinessMessage(int score) {
+  if (score >= 80) {
+    return (title: '🚀 지원해 볼 만해요!', note: '목표 직무 기준을 충분히 갖췄어요.');
   }
-  _openArea(context, r.weakest.area);
+  if (score >= 60) {
+    return (title: '✨ 거의 다 왔어요!', note: '부족한 역량만 조금 더 채워볼까요?');
+  }
+  return (title: '🌱 차근차근 준비하고 있어요.', note: '작은 한 걸음부터 함께 시작해 봐요.');
 }
 
 /// 나의 역량 카드.
-/// 위: 원형 준비도 게이지 + "지금 채우면 좋은 것" 박스 (누르면 세부 역량 펼침/접힘)
-/// 아래(펼침): 역량 한 줄씩 [이름 | 게이지+목표 마커 | 현재/만점·목표 | 충족·부족]
+/// 위: 큰 원형 준비도 + 점수별 문구(주요/보조)
+/// 문구 바로 아래: "준비도 자세히 보기" (준비도 자세히 보기 화면으로)
+/// 아래: 이어지는 칸 "능력치 펼치기/접기" → 역량 한 줄씩 [이름 | 게이지+목표 마커 | 현재/만점·목표 | 충족·부족]
 class _AbilityCard extends StatefulWidget {
   const _AbilityCard({required this.data});
 
@@ -678,44 +667,118 @@ class _AbilityCard extends StatefulWidget {
 }
 
 class _AbilityCardState extends State<_AbilityCard> {
-  // 시안 기본값: 펼친 상태
-  bool _expanded = true;
+  // 처음엔 접혀 있고, "능력치 펼치기" 칸을 눌러야 펼쳐집니다.
+  bool _expanded = false;
 
   void _toggle() => setState(() => _expanded = !_expanded);
 
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
+    final message = _readinessMessage(data.readiness);
 
     return AppCard(
       // AppCard 기본 아래 여백(10)을 없애고, 간격은 SizedBox로 맞춥니다.
       margin: EdgeInsets.zero,
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              // 도넛을 눌러도 세부 역량이 접히고 펼쳐집니다.
-              InkWell(
-                customBorder: const CircleBorder(),
-                onTap: _toggle,
-                child: _ReadinessDonut(score: data.readiness),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _FillBox(
-                  data: data,
-                  expanded: _expanded,
-                  onToggle: _toggle,
-                  // 로딩 중이거나 모두 채웠으면 갈 곳이 없습니다.
-                  onOpen: (data.loading ||
-                          data.abilities.every((ability) => ability.achieved))
-                      ? null
-                      : () => _openFill(context, data.result),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Row(
+              children: [
+                _ReadinessDonut(score: data.readiness),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (data.loading)
+                        Text(
+                          'AI가 준비도를 판단하는 중이에요…',
+                          style: AppText.bodyBold.copyWith(fontSize: 15, height: 1.4),
+                        )
+                      else ...[
+                        Text(
+                          message.title,
+                          style: AppText.h2.copyWith(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          message.note,
+                          style: AppText.body.copyWith(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                      // 보조 문구 바로 아래: 준비도 자세히 보기 (따로 칸 없이)
+                      const SizedBox(height: 6),
+                      InkWell(
+                        onTap: () => Navigator.pushNamed(context, Routes.readinessDetail),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '준비도 자세히 보기',
+                                style: AppText.bodyBold.copyWith(
+                                  fontSize: 13,
+                                  color: AppColors.greenDark,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: AppColors.greenDark,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1, color: AppColors.line),
+          // 이어지는 칸: 누르면 능력치(세부 역량)가 펼쳐지고 접힙니다.
+          Material(
+            color: AppColors.soft.withValues(alpha: 0.6),
+            child: InkWell(
+              onTap: _toggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                // 문구 대신 막대 그래프 아이콘 (옆 화살표로 펼침/접힘 표시)
+                child: Semantics(
+                  button: true,
+                  label: _expanded ? '능력치 접기' : '능력치 펼치기',
+                  child: Row(
+                    children: [
+                      // 왼쪽: 막대 그래프 아이콘 (위 '준비도 자세히 보기'와 같은 초록 계열)
+                      const Icon(Icons.bar_chart_rounded, size: 22, color: AppColors.greenDark),
+                      const Spacer(),
+                      // 오른쪽: 펼침/접힘 화살표
+                      Icon(
+                        _expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                        size: 22,
+                        color: AppColors.subtle,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
@@ -732,12 +795,10 @@ class _AbilityCardState extends State<_AbilityCard> {
 
   Widget _buildDetail(_AbilityData data) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Divider(height: 1, thickness: 1, color: AppColors.line),
-          const SizedBox(height: 6),
           for (final ability in data.abilities)
             _AbilityRow(
               ability: ability,
@@ -745,34 +806,12 @@ class _AbilityCardState extends State<_AbilityCard> {
             ),
           const SizedBox(height: 6),
           const Divider(height: 1, thickness: 1, color: AppColors.line),
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  data.result.source == ReadinessSource.ai
-                      ? 'AI 판단 · 목표 기준'
-                      : 'AI 아님 · 기본 계산 (AI 키가 없거나 AI 오류. 전체 → AI 연결)',
-                  style: AppText.caption.copyWith(fontSize: 11),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pushNamed(context, Routes.readinessDetail),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  '자세히 ›',
-                  style: AppText.caption.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.greenDark,
-                  ),
-                ),
-              ),
-            ],
+          const SizedBox(height: 8),
+          Text(
+            data.result.source == ReadinessSource.ai
+                ? 'AI 판단 · 목표 기준'
+                : 'AI 아님 · 기본 계산 (AI 키가 없거나 AI 오류. 전체 → AI 연결)',
+            style: AppText.caption.copyWith(fontSize: 11),
           ),
         ],
       ),
@@ -780,22 +819,24 @@ class _AbilityCardState extends State<_AbilityCard> {
   }
 }
 
-/// 원형 준비도 게이지 (80x80). 가운데에 "준비도 / 78점".
+/// 원형 준비도 게이지 (92x92). 가운데에 "준비도 / 78점".
 class _ReadinessDonut extends StatelessWidget {
   const _ReadinessDonut({required this.score});
 
   final int score;
 
+  static const double _size = 92;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 80,
-      height: 80,
+      width: _size,
+      height: _size,
       child: Stack(
         alignment: Alignment.center,
         children: [
           CustomPaint(
-            size: const Size(80, 80),
+            size: const Size(_size, _size),
             painter: _DonutPainter(
               progress: (score / 100).clamp(0.0, 1.0).toDouble(),
             ),
@@ -806,7 +847,7 @@ class _ReadinessDonut extends StatelessWidget {
               Text(
                 '준비도',
                 style: AppText.caption.copyWith(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.muted,
                   height: 1.1,
@@ -819,7 +860,7 @@ class _ReadinessDonut extends StatelessWidget {
                     TextSpan(
                       text: '$score',
                       style: AppText.h2.copyWith(
-                        fontSize: 24,
+                        fontSize: 28,
                         fontWeight: FontWeight.w800,
                         color: AppColors.greenDark,
                         height: 1.0,
@@ -828,7 +869,7 @@ class _ReadinessDonut extends StatelessWidget {
                     TextSpan(
                       text: '점',
                       style: AppText.bodyBold.copyWith(
-                        fontSize: 12,
+                        fontSize: 13,
                         color: AppColors.greenDark,
                         height: 1.0,
                       ),
@@ -849,7 +890,7 @@ class _DonutPainter extends CustomPainter {
 
   final double progress;
 
-  static const double _stroke = 7;
+  static const double _stroke = 8;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -875,124 +916,6 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DonutPainter old) => old.progress != progress;
-}
-
-/// 도넛 오른쪽 박스: 지금 채우면 좋은 것 (AI 가 고른 항목과 할 일).
-/// 본문을 누르면 그 항목을 채우는 곳으로, 오른쪽 화살표를 누르면 세부 역량이 펼쳐지고 접힙니다.
-class _FillBox extends StatelessWidget {
-  const _FillBox({
-    required this.data,
-    required this.expanded,
-    required this.onToggle,
-    required this.onOpen,
-  });
-
-  final _AbilityData data;
-  final bool expanded;
-
-  /// 오른쪽 화살표: 세부 역량 펼침/접힘
-  final VoidCallback onToggle;
-
-  /// 박스 본문: 채울 수 있는 곳으로 이동 (null 이면 이동 없음)
-  final VoidCallback? onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final allAchieved = data.abilities.every((ability) => ability.achieved);
-    final action = nowAction(data.result);
-
-    final String title;
-    String note;
-    if (data.loading) {
-      title = 'AI가 준비도를 판단하는 중이에요…';
-      note = '';
-    } else if (allAchieved) {
-      title = '모든 항목을 채웠어요';
-      note = '';
-    } else {
-      title = action.title;
-      note = action.note;
-      // 이 활동(항목)을 채우면 준비도가 몇 점 오르는지 보여 줍니다.
-      // 생활 리듬·사람 만나기처럼 특정 역량 항목이 아닌 안내(규칙 계산, 낮은 단계)일 때는 기존 문구를 씁니다.
-      final r = data.result;
-      final tiedToArea = r.fillArea != null ||
-          (r.fillTitle == null &&
-              (r.stage == UserStage.explore || r.stage == UserStage.ready));
-      final gain = r.weakest.gain;
-      if (tiedToArea && gain > 0) note = '채우면 준비도 +$gain점';
-    }
-
-    return Material(
-      color: AppColors.soft,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: onOpen,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '지금 채우면 좋은 것',
-                        style: AppText.caption.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.bodyBold.copyWith(fontSize: 14, height: 1.3),
-                      ),
-                      if (note.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          note,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.greenDark,
-                            height: 1.3,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Tooltip(
-              message: expanded ? '세부 역량 접기' : '세부 역량 펼치기',
-              child: InkWell(
-                onTap: onToggle,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Icon(
-                    expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                    size: 22,
-                    color: AppColors.subtle,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// 세부 역량 한 줄: 이름 | 게이지(+목표 마커) | 현재/만점 · 목표 | 충족·부족
@@ -1068,8 +991,20 @@ class _AbilityRow extends StatelessWidget {
                 if (target != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      '목표 ${_fmt(target)}',
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: '목표 '),
+                          // 숫자만 빨강
+                          TextSpan(
+                            text: _fmt(target),
+                            style: TextStyle(
+                              color: AppColors.red,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                       style: AppText.caption.copyWith(
                         fontSize: 11,
                         color: AppColors.muted,
@@ -1105,7 +1040,8 @@ class _AbilityRow extends StatelessWidget {
   }
 }
 
-/// 가로 게이지: 현재 값(충족=초록 / 부족=빨강) + 목표 위치의 동그란 마커.
+/// 가로 게이지: 내가 진행한 만큼 초록, 기준까지 남은 만큼 연한 초록 + 기준 위치의 동그란 마커.
+/// 기준을 충족하면 마커가 초록으로 채워지고 체크 모양이 들어갑니다.
 class _GaugeBar extends StatelessWidget {
   const _GaugeBar({
     required this.progress,
@@ -1118,12 +1054,11 @@ class _GaugeBar extends StatelessWidget {
   final bool achieved;
 
   static const double _barHeight = 8;
-  static const double _markerSize = 14;
+  static const double _markerSize = 18;
 
   @override
   Widget build(BuildContext context) {
     final target = targetProgress;
-    final color = achieved ? AppColors.green : AppColors.red;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1146,11 +1081,25 @@ class _GaugeBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(_barHeight / 2),
                 ),
               ),
+              // 기준까지 남은 구간 (기준 − 내 진행): 연한 초록
+              if (target != null && markerCenter > width * progress)
+                Positioned(
+                  left: 0,
+                  child: Container(
+                    width: markerCenter,
+                    height: _barHeight,
+                    decoration: BoxDecoration(
+                      color: AppColors.green.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(_barHeight / 2),
+                    ),
+                  ),
+                ),
+              // 내가 진행한 구간: 초록
               Container(
                 width: width * progress,
                 height: _barHeight,
                 decoration: BoxDecoration(
-                  color: color,
+                  color: AppColors.green,
                   borderRadius: BorderRadius.circular(_barHeight / 2),
                 ),
               ),
@@ -1162,11 +1111,18 @@ class _GaugeBar extends StatelessWidget {
                   child: Container(
                     width: _markerSize,
                     height: _markerSize,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.paper,
-                      border: Border.all(color: AppColors.greenDark, width: 2.5),
+                      color: achieved ? AppColors.green : AppColors.paper,
+                      border: Border.all(
+                        color: achieved ? AppColors.green : AppColors.greenDark,
+                        width: 2.5,
+                      ),
                     ),
+                    child: achieved
+                        ? const Icon(Icons.check, size: 12, color: Colors.white)
+                        : null,
                   ),
                 ),
             ],

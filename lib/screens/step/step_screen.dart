@@ -16,7 +16,9 @@ import 'step4_job.dart';
 import 'step_sort.dart';
 
 class StepScreen extends StatefulWidget {
-  const StepScreen({super.key});
+  const StepScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   State<StepScreen> createState() => _StepScreenState();
@@ -60,6 +62,7 @@ class _StepScreenState extends State<StepScreen> {
         ],
       ),
       body: ListView(
+        controller: widget.scrollController,
         padding: const EdgeInsets.all(20),
         children: [
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
