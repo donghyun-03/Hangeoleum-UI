@@ -102,26 +102,27 @@ class RecommendedSection extends StatelessWidget {
         // 다음 카드가 살짝 보이도록 카드 폭을 줄입니다.
         final cardWidth = constraints.maxWidth * 0.92;
 
-        return SizedBox(
-          height: 180,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              final rec = items[index];
-
-              return SizedBox(
-                key: ValueKey(rec.id),
-                width: cardWidth,
-                child: _RecommendationCard(
-                  rec: rec,
-                  onDetail: () => _openRecommendation(context, rec),
-                  onAdd: () => _addRecommendation(context, state, rec),
-                ),
-              );
-            },
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < items.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 10),
+                  SizedBox(
+                    key: ValueKey(items[index].id),
+                    width: cardWidth,
+                    child: _RecommendationCard(
+                      rec: items[index],
+                      onDetail: () => _openRecommendation(context, items[index]),
+                      onAdd: () => _addRecommendation(context, state, items[index]),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         );
       },
@@ -184,7 +185,7 @@ class _RecommendationCard extends StatelessWidget {
               ?_placePill(rec.place),
             ],
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 6),
           Text(
             rec.reason,
             maxLines: 1,
@@ -194,7 +195,7 @@ class _RecommendationCard extends StatelessWidget {
               color: AppColors.muted,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10), // Spacer() 대신 적당한 고정 간격으로 변경
           Row(
             children: [
               Expanded(

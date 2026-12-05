@@ -8,6 +8,7 @@ import 'package:hangeoleum/widgets/job_search_field.dart';
 Future<void> _toHome(WidgetTester tester) async {
   await tester.binding.setSurfaceSize(const Size(400, 2000));
   await tester.pumpWidget(const HangeoleumApp());
+  await tester.pump(const Duration(seconds: 2)); // 스플래시(1.8초) 통과
   await tester.pumpAndSettle();
   await tester.tap(find.text('청년 · 진단 완료 → 홈'));
   await tester.pumpAndSettle();

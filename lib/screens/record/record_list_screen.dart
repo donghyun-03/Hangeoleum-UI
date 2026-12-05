@@ -13,7 +13,9 @@ import 'record_edit_screen.dart';
 import 'record_report_screen.dart';
 
 class RecordListScreen extends StatefulWidget {
-  const RecordListScreen({super.key});
+  const RecordListScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   State<RecordListScreen> createState() => _RecordListScreenState();
@@ -84,6 +86,7 @@ class _RecordListScreenState extends State<RecordListScreen> {
       body: state.records.isEmpty
           ? const EmptyState(icon: Icons.edit_note, title: '아직 기록이 없어요', desc: '오늘 한 일을 짧게라도 남겨 보세요.')
           : ListView(
+              controller: widget.scrollController,
               padding: const EdgeInsets.all(20),
               children: [
                 SearchField(

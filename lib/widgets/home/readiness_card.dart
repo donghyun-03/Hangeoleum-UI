@@ -70,12 +70,32 @@ class StageUpCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
+                // 아직이요: 초록이 아니라 회색 테두리 + 검정 글자
                 Expanded(
-                  child: AppButton(
-                    label: '아직이요',
-                    small: true,
-                    variant: ButtonVariant.outline,
-                    onPressed: state.snoozeStageAsk,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: state.snoozeStageAsk,
+                      style: TextButton.styleFrom(
+                        backgroundColor: AppColors.paper,
+                        foregroundColor: AppColors.ink,
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: const StadiumBorder(
+                          side: BorderSide(color: Color(0xFFBFC4C9)),
+                        ),
+                      ),
+                      child: const Text(
+                        '아직이요',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

@@ -39,19 +39,20 @@ class HangeoleumApp extends StatelessWidget {
         title: '한걸음',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
-        initialRoute: Routes.login,
+        initialRoute: Routes.splash,
         onGenerateRoute: onGenerateRoute,
         // 웹·태블릿에서도 휴대폰 폭으로 보이도록 최대 폭 제한
-        builder: (context, child) => ColoredBox(
-          color: AppColors.paper,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: child,
+        builder: (context, child) {
+          return ColoredBox(
+            color: AppColors.paper,
+            child: SafeArea(
+              top: false,
+              bottom: true,
+              child: child!,
             ),
-          ),
-        ),
-      ),
+          );
+        },
+      )
     );
   }
 }
