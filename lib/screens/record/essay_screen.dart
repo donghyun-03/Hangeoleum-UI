@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/job_catalog.dart';
 import '../../models/models.dart';
 import '../../models/saved_essay.dart';
 import '../../services/essay_service.dart';
@@ -15,7 +16,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'saved_essays_screen.dart';
 
-const _jobChips = ['서비스 기획', '데이터 분석', '개발', '마케팅', '디자인', '사무 행정'];
+const _companyTypes = ['스타트업', '중소기업', '중견기업', '대기업', '공기업·공공기관', '아직 고민 중이에요'];
 const _stepLabels = ['목표', '활동 고르기', '자소서'];
 const _limits = [300, 500, 800, 1000];
 
@@ -28,10 +29,10 @@ class EssayScreen extends StatefulWidget {
 
 class _EssayScreenState extends State<EssayScreen> {
   int _step = 0;
-  // TODO: 회원 정보에 희망 기업·직무가 생기면 여기에 미리 채우기
   final _company = TextEditingController();
   final _job = TextEditingController();
-  String _companyType = companyTypes.last;
+  String _companyType = _companyTypes.last;
+  bool _showJobs = false;
 
   // ② 활동 고르기
   Recommendation? _rec;
@@ -58,12 +59,20 @@ class _EssayScreenState extends State<EssayScreen> {
   bool _loading = false;
   String? _error;
 
-  EssayTarget get _target => EssayTarget(
-    company: _company.text.trim(),
-    job: _job.text.trim(),
-    companyType: _companyType,
-    interests: context.read<AppState>().user.interests,
-  );
+  EssayTarget get _target {
+    final state = context.read<AppState>();
+    final diagInterests = state.effectiveDiagnosis.interests;
+    final interests = diagInterests.isNotEmpty
+        ? diagInterests
+        : state.user.interests;
+
+    return EssayTarget(
+      company: _company.text.trim(),
+      job: _job.text.trim(),
+      companyType: _companyType,
+      interests: interests,
+    );
+  }
 
   String get _question => _customQuestion.text.trim().isNotEmpty
       ? _customQuestion.text.trim()
@@ -81,6 +90,23 @@ class _EssayScreenState extends State<EssayScreen> {
   @override
   void initState() {
     super.initState();
+    final diag = context.read<AppState>().effectiveDiagnosis;
+
+    final company = diag.targetCompanyName;
+    if (company != null && company.isNotEmpty) {
+      _company.text = company;
+    }
+
+    final job = diag.targetJobName;
+    if (job != null && job.isNotEmpty) {
+      _job.text = job;
+    }
+
+    final pref = diag.companyPreference;
+    if (pref != null && _companyTypes.contains(pref)) {
+      _companyType = pref;
+    }
+
     for (final c in [_job, _company, _customQuestion]) {
       c.addListener(() => setState(() {}));
     }
@@ -427,20 +453,59 @@ class _EssayScreenState extends State<EssayScreen> {
     const SizedBox(height: 6),
     LabeledField(controller: _company, hint: '예: 카카오, 한국전력공사'),
     const SizedBox(height: 16),
-    Text('지원 직무', style: AppText.caption),
-    const SizedBox(height: 6),
-    LabeledField(controller: _job, hint: '예: 서비스 기획 (아직 없으면 비워 두세요)'),
-    const SizedBox(height: 8),
-    ChipWrap(
+    Row(
       children: [
-        for (final j in _jobChips)
-          SelectChip(
-            label: j,
-            selected: _job.text.trim() == j,
-            onTap: () => _job.text = j,
+        Expanded(child: Text('지원 직무', style: AppText.caption)),
+        if (_job.text.trim().isNotEmpty)
+          TextButton(
+            onPressed: () => _job.clear(),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('선택 해제'),
           ),
       ],
     ),
+    const SizedBox(height: 6),
+    LabeledField(controller: _job, hint: '예: 서비스 기획 (아직 없으면 비워 두세요)'),
+    const SizedBox(height: 4),
+    TextButton.icon(
+      onPressed: () => setState(() => _showJobs = !_showJobs),
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(
+        _showJobs ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+        size: 18,
+      ),
+      label: Text(
+        _showJobs ? '직무 목록 접기' : '직무 목록에서 고르기',
+        style: AppText.caption.copyWith(color: AppColors.greenDark),
+      ),
+    ),
+    if (_showJobs) ...[
+      const SizedBox(height: 6),
+      ChipWrap(
+        children: [
+          for (final item in kJobCatalog)
+            SelectChip(
+              label: item.name,
+              selected: _job.text.trim() == item.name,
+              onTap: () {
+                if (_job.text.trim() == item.name) {
+                  _job.clear();
+                } else {
+                  _job.text = item.name;
+                }
+              },
+            ),
+        ],
+      ),
+    ],
     if (_job.text.trim().isEmpty) ...[
       const SizedBox(height: 8),
       _Note(
@@ -456,7 +521,7 @@ class _EssayScreenState extends State<EssayScreen> {
     const SizedBox(height: 6),
     ChipWrap(
       children: [
-        for (final c in companyTypes)
+        for (final c in _companyTypes)
           SelectChip(
             label: c,
             selected: c == _companyType,
@@ -464,7 +529,7 @@ class _EssayScreenState extends State<EssayScreen> {
           ),
       ],
     ),
-    if (isBlind(_companyType)) ...[
+    if (_companyType == '공기업·공공기관') ...[
       const SizedBox(height: 10),
       const _Note(
         icon: Icons.visibility_off_outlined,

@@ -94,8 +94,11 @@ void main() {
       find.widgetWithText(TextField, '예: 카카오, 한국전력공사'),
       '한국전력공사',
     );
-    await _tapText(t, '서비스 기획');
-    await _tapText(t, '공공기관');
+    await t.enterText(
+      find.widgetWithText(TextField, '예: 서비스 기획 (아직 없으면 비워 두세요)'),
+      '서비스 기획',
+    );
+    await _tapText(t, '공기업·공공기관');
     expect(find.textContaining('블라인드 채용'), findsOneWidget);
     await _tapText(t, '다음: AI 추천 받기');
 
@@ -205,7 +208,10 @@ void main() {
       ),
     );
     await _tapText(t, '열기');
-    await _tapText(t, '서비스 기획');
+    await t.enterText(
+      find.widgetWithText(TextField, '예: 서비스 기획 (아직 없으면 비워 두세요)'),
+      '서비스 기획',
+    );
     await _tapText(t, '다음: AI 추천 받기');
     await _tapText(t, '다음: 문항 고르기 (1개)');
     await _tapText(t, '자기소개서 쓰기');
