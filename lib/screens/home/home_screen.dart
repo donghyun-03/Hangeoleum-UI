@@ -43,7 +43,13 @@ class HomeScreen extends StatelessWidget {
                 color: AppColors.green,
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Image.asset('assets/images/logo.png', width: 80, height: 80, fit: BoxFit.contain, semanticLabel: '앱 로고',),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 80,
+                height: 80,
+                fit: BoxFit.contain,
+                semanticLabel: '앱 로고',
+              ),
             ),
             const SizedBox(width: 6),
             const Text('한걸음'),
@@ -85,12 +91,10 @@ class _HomeActivity {
   final VoidCallback onToggleDone;
 }
 
-
-
 class _YouthHome extends StatelessWidget {
   const _YouthHome();
 
-    List<_HomeActivity> _collectActivities(AppState state) {
+  List<_HomeActivity> _collectActivities(AppState state) {
     final activities = <_HomeActivity>[];
 
     // STEP 1: 기존 미션 상태로 완료 여부를 관리합니다.
@@ -113,20 +117,17 @@ class _YouthHome extends StatelessWidget {
           statusLabel: done ? '완료' : '진행 중',
           done: done,
           onToggleDone: () {
-            state.updateMission(
-              mission.id,
-              (currentMission) {
-                if (currentMission.status == MissionStatus.todo) {
-                  return currentMission;
-                }
+            state.updateMission(mission.id, (currentMission) {
+              if (currentMission.status == MissionStatus.todo) {
+                return currentMission;
+              }
 
-                return currentMission.copyWith(
-                  status: currentMission.status == MissionStatus.done
-                      ? MissionStatus.doing
-                      : MissionStatus.done,
-                );
-              },
-            );
+              return currentMission.copyWith(
+                status: currentMission.status == MissionStatus.done
+                    ? MissionStatus.doing
+                    : MissionStatus.done,
+              );
+            });
           },
         ),
       );
@@ -137,10 +138,7 @@ class _YouthHome extends StatelessWidget {
     //  - 팀장: 내 모집 글은 모집 중이어도 바로 (모집 상태를 같이 보여 줌)
     // 승인 여부와 활동 완료 여부는 별도로 관리합니다.
     for (final post in state.homeTeams) {
-      final done = state.isHomeActivityDone(
-        step: 2,
-        activityId: post.id,
-      );
+      final done = state.isHomeActivityDone(step: 2, activityId: post.id);
 
       activities.add(
         _HomeActivity(
@@ -157,10 +155,7 @@ class _YouthHome extends StatelessWidget {
           statusLabel: done ? '완료' : '진행 중',
           done: done,
           onToggleDone: () {
-            state.toggleHomeActivityDone(
-              step: 2,
-              activityId: post.id,
-            );
+            state.toggleHomeActivityDone(step: 2, activityId: post.id);
           },
         ),
       );
@@ -217,9 +212,7 @@ class _YouthHome extends StatelessWidget {
         activityId: activity.id,
       );
     }).toList();
-
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +242,10 @@ class _YouthHome extends StatelessWidget {
           title: '나의 역량',
           trailing: InkWell(
             onTap: () => Navigator.pushNamed(context, Routes.diagnosisEdit),
-            child: TagBadge('${readiness.target.label} 기준', tone: BadgeTone.gray),
+            child: TagBadge(
+              '${readiness.target.label} 기준',
+              tone: BadgeTone.gray,
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -262,8 +258,26 @@ class _YouthHome extends StatelessWidget {
         const DirectionCard(),
 
         // 나의 활동: 기존 활동 행(설명 · STEP 칩 · 상태)을 그대로 사용합니다.
+        // 나의 활동: 기존 활동 행(설명 · STEP 칩 · 상태)을 그대로 사용합니다.
         const SizedBox(height: 12),
-        _SectionHeader(title: '나의 활동', count: ongoing.length),
+        _SectionHeader(
+          title: '나의 활동',
+          count: ongoing.length,
+          trailing: IconButton(
+            tooltip: '내 활동',
+            onPressed: () => AppNav.toMemberActivity(context, state.user.id),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(
+              Icons.folder_open_outlined,
+              size: 19,
+              color: AppColors.subtle,
+            ),
+          ),
+        ),
         const SizedBox(height: 10),
         _ActivityList(
           activities: ongoing,
@@ -278,7 +292,9 @@ class _YouthHome extends StatelessWidget {
           // 키 없이 실행하거나 AI 가 실패하면 규칙 추천이라고 알려 줍니다.
           trailing: state.recommendationsLoading
               ? Text('AI가 고르는 중…', style: AppText.caption)
-              : (state.recommendationsFromAi ? null : const TagBadge('AI 아님 · 기본 추천', tone: BadgeTone.gray)),
+              : (state.recommendationsFromAi
+                    ? null
+                    : const TagBadge('AI 아님 · 기본 추천', tone: BadgeTone.gray)),
         ),
         const SizedBox(height: 10),
         const RecommendedSection(),
@@ -309,26 +325,17 @@ class _ActivityList extends StatelessWidget {
     if (activities.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Text(
-          emptyMessage,
-          style: AppText.small,
-        ),
+        child: Text(emptyMessage, style: AppText.small),
       );
     }
 
     return AppCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 4,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Column(
         children: [
           for (var index = 0; index < activities.length; index++) ...[
             if (index > 0) const Divider(),
-            _ActivityRow(
-              activity: activities[index],
-              showStep: showStep,
-            ),
+            _ActivityRow(activity: activities[index], showStep: showStep),
           ],
         ],
       ),
@@ -337,10 +344,7 @@ class _ActivityList extends StatelessWidget {
 }
 
 class _ActivityRow extends StatelessWidget {
-  const _ActivityRow({
-    required this.activity,
-    required this.showStep,
-  });
+  const _ActivityRow({required this.activity, required this.showStep});
 
   final _HomeActivity activity;
   final bool showStep;
@@ -410,10 +414,7 @@ class _ActivityRow extends StatelessWidget {
             tooltip: activity.done ? '완료 취소' : '활동 완료',
             onPressed: () => _toggleDone(context),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(
-              width: 40,
-              height: 40,
-            ),
+            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
             style: IconButton.styleFrom(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               shape: const CircleBorder(),
@@ -423,66 +424,57 @@ class _ActivityRow extends StatelessWidget {
                   ? Icons.check_circle_outline
                   : Icons.radio_button_unchecked,
               size: 20,
-              color: activity.done
-                  ? AppColors.dim
-                  : AppColors.green,
+              color: activity.done ? AppColors.dim : AppColors.green,
             ),
           ),
           Expanded(
             child: InkWell(
               onTap: () => _openDetail(context),
               child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  activity.title,
-                  style: AppText.body.copyWith(
-                    fontSize: 13.5,
-                    color: activity.done
-                        ? AppColors.subtle
-                        : AppColors.ink,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    activity.title,
+                    style: AppText.body.copyWith(
+                      fontSize: 13.5,
+                      color: activity.done ? AppColors.subtle : AppColors.ink,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (activity.detail.isNotEmpty)
-                      Text(
-                        activity.detail,
-                        style: AppText.caption,
-                      ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.line,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'STEP ${activity.step}',
-                        style: AppText.caption.copyWith(
-                          fontSize: 10,
-                          color: AppColors.muted,
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (activity.detail.isNotEmpty)
+                        Text(activity.detail, style: AppText.caption),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.line,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'STEP ${activity.step}',
+                          style: AppText.caption.copyWith(
+                            fontSize: 10,
+                            color: AppColors.muted,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
           const SizedBox(width: 8),
           TagBadge(
             activity.statusLabel,
-            tone: activity.done
-                ? BadgeTone.gray
-                : BadgeTone.green,
+            tone: activity.done ? BadgeTone.gray : BadgeTone.green,
           ),
         ],
       ),
@@ -499,24 +491,18 @@ class _ActivityRow extends StatelessWidget {
       key: ValueKey('${activity.step}:${activity.id}'),
       onDelete: () {
         context.read<AppState>().stopActivity(
-              step: activity.step,
-              activityId: activity.id,
-            );
+          step: activity.step,
+          activityId: activity.id,
+        );
       },
       child: row,
     );
   }
 }
 
-
-
 /// 섹션 제목 줄: 제목 + (진행 중 개수) + 오른쪽 위젯.
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    this.count,
-    this.trailing,
-  });
+  const _SectionHeader({required this.title, this.count, this.trailing});
 
   final String title;
   final int? count;
@@ -698,7 +684,10 @@ class _AbilityCardState extends State<_AbilityCard> {
                       if (data.loading)
                         Text(
                           'AI가 준비도를 판단하는 중이에요…',
-                          style: AppText.bodyBold.copyWith(fontSize: 15, height: 1.4),
+                          style: AppText.bodyBold.copyWith(
+                            fontSize: 15,
+                            height: 1.4,
+                          ),
                         )
                       else ...[
                         Text(
@@ -722,7 +711,10 @@ class _AbilityCardState extends State<_AbilityCard> {
                       // 보조 문구 바로 아래: 준비도 자세히 보기 (따로 칸 없이)
                       const SizedBox(height: 6),
                       InkWell(
-                        onTap: () => Navigator.pushNamed(context, Routes.readinessDetail),
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          Routes.readinessDetail,
+                        ),
                         borderRadius: BorderRadius.circular(6),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -758,7 +750,10 @@ class _AbilityCardState extends State<_AbilityCard> {
             child: InkWell(
               onTap: _toggle,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
                 // 문구 대신 막대 그래프 아이콘 (옆 화살표로 펼침/접힘 표시)
                 child: Semantics(
                   button: true,
@@ -766,11 +761,17 @@ class _AbilityCardState extends State<_AbilityCard> {
                   child: Row(
                     children: [
                       // 왼쪽: 막대 그래프 아이콘 (위 '준비도 자세히 보기'와 같은 초록 계열)
-                      const Icon(Icons.bar_chart_rounded, size: 22, color: AppColors.greenDark),
+                      const Icon(
+                        Icons.bar_chart_rounded,
+                        size: 22,
+                        color: AppColors.greenDark,
+                      ),
                       const Spacer(),
                       // 오른쪽: 펼침/접힘 화살표
                       Icon(
-                        _expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                        _expanded
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
                         size: 22,
                         color: AppColors.subtle,
                       ),
@@ -841,7 +842,7 @@ class _ReadinessDonut extends StatelessWidget {
               progress: (score / 100).clamp(0.0, 1.0).toDouble(),
             ),
           ),
-                    Column(
+          Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
@@ -911,7 +912,13 @@ class _DonutPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..color = AppColors.green;
     // 12시 방향에서 시계 방향으로 채웁니다.
-    canvas.drawArc(rect, -1.5707963267948966, 6.283185307179586 * progress, false, arc);
+    canvas.drawArc(
+      rect,
+      -1.5707963267948966,
+      6.283185307179586 * progress,
+      false,
+      arc,
+    );
   }
 
   @override
@@ -938,103 +945,106 @@ class _AbilityRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          // '포트폴리오'(5글자)도 잘리지 않도록 넉넉하게. 그래도 길면 글자 크기만 줄어듭니다.
-          SizedBox(
-            width: 68,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                ability.label,
-                maxLines: 1,
-                softWrap: false,
-                style: AppText.bodyBold.copyWith(fontSize: 13),
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            // '포트폴리오'(5글자)도 잘리지 않도록 넉넉하게. 그래도 길면 글자 크기만 줄어듭니다.
+            SizedBox(
+              width: 68,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  ability.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: AppText.bodyBold.copyWith(fontSize: 13),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: _GaugeBar(
-              progress: ability.progress,
-              targetProgress: ability.targetProgress,
-              achieved: achieved,
+            const SizedBox(width: 4),
+            Expanded(
+              child: _GaugeBar(
+                progress: ability.progress,
+                targetProgress: ability.targetProgress,
+                achieved: achieved,
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 68,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: value == null ? '-' : _fmt(value),
-                        style: AppText.bodyBold.copyWith(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 68,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: value == null ? '-' : _fmt(value),
+                          style: AppText.bodyBold.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            height: 1.1,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '/${_fmt(ability.max)}',
+                          style: AppText.caption.copyWith(
+                            fontSize: 11,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (target != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: '목표 '),
+                            // 숫자만 빨강
+                            TextSpan(
+                              text: _fmt(target),
+                              style: TextStyle(
+                                color: AppColors.red,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        style: AppText.caption.copyWith(
+                          fontSize: 11,
+                          color: AppColors.muted,
                           height: 1.1,
                         ),
                       ),
-                      TextSpan(
-                        text: '/${_fmt(ability.max)}',
-                        style: AppText.caption.copyWith(fontSize: 11, height: 1.1),
-                      ),
-                    ],
-                  ),
-                ),
-                if (target != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: '목표 '),
-                          // 숫자만 빨강
-                          TextSpan(
-                            text: _fmt(target),
-                            style: TextStyle(
-                              color: AppColors.red,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      style: AppText.caption.copyWith(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                        height: 1.1,
-                      ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            width: 38,
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: achieved ? AppColors.greenLight : AppColors.redLight,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              achieved ? '충족' : '부족',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: achieved ? AppColors.greenDark : AppColors.red,
+                ],
               ),
             ),
-          ),
-        ],
-      ),
+            const SizedBox(width: 10),
+            Container(
+              width: 38,
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: achieved ? AppColors.greenLight : AppColors.redLight,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                achieved ? '충족' : '부족',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: achieved ? AppColors.greenDark : AppColors.red,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1147,10 +1157,7 @@ class _InstitutionHome extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '활동기관',
-                style: AppText.caption,
-              ),
+              Text('활동기관', style: AppText.caption),
               const SizedBox(height: 4),
               Text(
                 '등록한 프로그램 ${programs.length}개',
@@ -1163,10 +1170,7 @@ class _InstitutionHome extends StatelessWidget {
                 small: true,
                 expand: false,
                 onPressed: () {
-                  Navigator.pushNamed(
-                    context,
-                    Routes.programRegister,
-                  );
+                  Navigator.pushNamed(context, Routes.programRegister);
                 },
               ),
             ],
@@ -1183,10 +1187,7 @@ class _InstitutionHome extends StatelessWidget {
                   tone: BadgeTone.gray,
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  program.title,
-                  style: AppText.bodyBold,
-                ),
+                Text(program.title, style: AppText.bodyBold),
                 Text(
                   [
                     if (program.region.isNotEmpty) program.region,
@@ -1216,12 +1217,10 @@ class _SwipeableHomeActivity extends StatefulWidget {
   final VoidCallback onDelete;
 
   @override
-  State<_SwipeableHomeActivity> createState() =>
-      _SwipeableHomeActivityState();
+  State<_SwipeableHomeActivity> createState() => _SwipeableHomeActivityState();
 }
 
-class _SwipeableHomeActivityState
-    extends State<_SwipeableHomeActivity> {
+class _SwipeableHomeActivityState extends State<_SwipeableHomeActivity> {
   // 기존 80 → 56으로 줄여 덜 밀리도록 합니다.
   static const double _actionWidth = 56;
   static const double _buttonSize = 40;
@@ -1264,12 +1263,9 @@ class _SwipeableHomeActivityState
     });
   }
 
-  
   @override
   Widget build(BuildContext context) {
-    final reveal = (-_offset / _actionWidth)
-        .clamp(0.0, 1.0)
-        .toDouble();
+    final reveal = (-_offset / _actionWidth).clamp(0.0, 1.0).toDouble();
 
     return ClipRect(
       child: GestureDetector(
@@ -1291,11 +1287,7 @@ class _SwipeableHomeActivityState
                   ? Duration.zero
                   : const Duration(milliseconds: 180),
               curve: Curves.easeOut,
-              transform: Matrix4.translationValues(
-                _offset,
-                0,
-                0,
-              ),
+              transform: Matrix4.translationValues(_offset, 0, 0),
               child: widget.child,
             ),
 
@@ -1341,8 +1333,6 @@ class _SwipeableHomeActivityState
                 ),
               ),
             ),
-
-            
           ],
         ),
       ),

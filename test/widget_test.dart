@@ -153,7 +153,7 @@ void _registerStepTests() {
     expect(find.text('서연님의 활동'), findsOneWidget);
     expect(find.text('완료한 활동 18'), findsOneWidget);
 
-    await tester.tap(find.text('활동 기록 9'));
+    await tester.tap(find.text('포트폴리오 9'));
     await tester.pumpAndSettle();
     expect(find.text('카드를 누르면 자세한 내용을 볼 수 있어요.'), findsOneWidget);
   });

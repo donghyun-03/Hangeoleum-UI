@@ -1,4 +1,4 @@
-// 내 정보 수정 — 기본 정보 수정, 관심 분야, 맞춤 알림
+// 내 정보 수정 — 기본 정보 수정, 관심 분야
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,13 +9,6 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/region_search_field.dart';
-
-const _alertLabels = {
-  'policy': '정책',
-  'camp': '캠프',
-  'saving': '청년 적금',
-  'project': '프로젝트',
-};
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key});
@@ -40,41 +33,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       Expanded(child: b),
     ],
   );
-
-  Widget _alertBox(String key) {
-    final on = _u.alerts[key] ?? false;
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.only(left: 14, right: 6),
-      decoration: BoxDecoration(
-        color: AppColors.soft,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              _alertLabels[key]!,
-              style: AppText.bodyBold.copyWith(
-                fontSize: 13,
-                color: on ? AppColors.ink : AppColors.subtle,
-              ),
-            ),
-          ),
-          Transform.scale(
-            scale: 0.8,
-            child: Switch(
-              value: on,
-              onChanged: (v) => setState(
-                () => _u = _u.copyWith(alerts: {..._u.alerts, key: v}),
-              ),
-              activeTrackColor: AppColors.green,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildEducationField() {
     return Column(
@@ -233,7 +191,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         child: AppButton(label: '저장하기', onPressed: _save),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
         children: [
           Row(
             children: [
@@ -309,22 +269,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     ),
                   ),
                 ),
-            ],
-          ),
-          const SectionTitle('맞춤 알림'),
-          Row(
-            children: [
-              Expanded(child: _alertBox('policy')),
-              const SizedBox(width: 10),
-              Expanded(child: _alertBox('camp')),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(child: _alertBox('saving')),
-              const SizedBox(width: 10),
-              Expanded(child: _alertBox('project')),
             ],
           ),
         ],
