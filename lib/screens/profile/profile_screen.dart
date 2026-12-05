@@ -76,7 +76,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     };
     final target = key.currentContext;
     if (target != null) {
-      await Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 300), alignment: 0.2);
+      await Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 300),
+        alignment: 0.2,
+      );
     }
     if (!mounted) return;
     switch (focus) {
@@ -88,6 +92,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await _addCertificate();
     }
   }
+
   Future<void> _editIntro(String current) async {
     final ctrl = TextEditingController(text: current);
     final result = await showDialog<String>(
@@ -203,7 +208,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _addCertificate() async {
     final c = await showCertificateDialog(context);
     if (c == null || !mounted) return;
-    context.read<AppState>().updateUser((u) => u.copyWith(certificates: [...u.certificates, c]));
+    context.read<AppState>().updateUser(
+      (u) => u.copyWith(certificates: [...u.certificates, c]),
+    );
   }
 
   Future<void> _addLanguage() async {
@@ -308,6 +315,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final missions = state.doneMissionsOf(myId);
     final records = state.recordsOf(myId);
+    final essays = state.essays;
     final posts = state.teamPosts
         .where((p) => p.leaderId == myId || p.memberIds.contains(myId))
         .toList();
@@ -382,13 +390,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 _StatButton(
                   n: missions.length,
-                  label: '완료한 미션',
+                  label: '완료한 활동',
                   onTap: () => AppNav.toMemberActivity(context, myId),
                 ),
                 _StatButton(
                   n: records.length,
-                  label: '활동 기록',
+                  label: '포트폴리오',
                   onTap: () => AppNav.toMemberActivity(context, myId, tab: 1),
+                ),
+                _StatButton(
+                  n: essays.length,
+                  label: '자기소개서',
+                  onTap: () => AppNav.toMemberActivity(context, myId, tab: 2),
                 ),
               ],
             ),
@@ -402,19 +415,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   width: 72,
                   child: TextFormField(
                     focusNode: _gradeFocus,
-                    initialValue: u.schoolGrade == null ? '' : '${u.schoolGrade}',
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    initialValue: u.schoolGrade == null
+                        ? ''
+                        : '${u.schoolGrade}',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     inputFormatters: [_GpaFormatter(9)],
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 14),
                     decoration: const InputDecoration(
                       hintText: '평균',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: 9),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 9,
+                      ),
                     ),
                     onChanged: (v) {
                       final g = double.tryParse(v);
                       context.read<AppState>().updateUser(
-                        (x) => x.copyWith(schoolGrade: g != null && g >= 1 ? g : null),
+                        (x) => x.copyWith(
+                          schoolGrade: g != null && g >= 1 ? g : null,
+                        ),
                       );
                     },
                   ),
@@ -423,68 +445,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text('등급', style: AppText.body),
                 ),
-                Flexible(child: Text('(1~9등급, 전 과목 평균)', style: AppText.caption)),
+                Flexible(
+                  child: Text('(1~9등급, 전 과목 평균)', style: AppText.caption),
+                ),
               ],
             ),
           ] else ...[
-          SectionTitle('성적', key: _gradesKey),
-          Row(
-            children: [
-              SizedBox(
-                width: 72,
-                child: TextFormField(
-                  key: ValueKey(u.gpaScale),
-                  focusNode: _gradeFocus,
-                  initialValue: u.gpa == null ? '' : '${u.gpa}',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [_GpaFormatter(u.gpaScale)],
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14),
-                  decoration: const InputDecoration(
-                    hintText: '본인 학점',
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 9,
+            SectionTitle('성적', key: _gradesKey),
+            Row(
+              children: [
+                SizedBox(
+                  width: 72,
+                  child: TextFormField(
+                    key: ValueKey(u.gpaScale),
+                    focusNode: _gradeFocus,
+                    initialValue: u.gpa == null ? '' : '${u.gpa}',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                  ),
-                  onChanged: (v) => context.read<AppState>().updateUser(
-                    (x) => x.copyWith(gpa: double.tryParse(v)),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text('/', style: AppText.body),
-              ),
-              Builder(
-                builder: (fieldContext) => InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  onTap: () => _pickScale(fieldContext),
-                  // 폭을 고정하지 않고 글자만큼 (고정 44px 이면 큰 글꼴에서 넘침)
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '${u.gpaScale}',
-                          style: AppText.bodyBold.copyWith(fontSize: 15),
-                        ),
-                        const Icon(
-                          Icons.expand_more,
-                          size: 14,
-                          color: AppColors.muted,
-                        ),
-                      ],
+                    inputFormatters: [_GpaFormatter(u.gpaScale)],
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 14),
+                    decoration: const InputDecoration(
+                      hintText: '본인 학점',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 9,
+                      ),
+                    ),
+                    onChanged: (v) => context.read<AppState>().updateUser(
+                      (x) => x.copyWith(gpa: double.tryParse(v)),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text('/', style: AppText.body),
+                ),
+                Builder(
+                  builder: (fieldContext) => InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    onTap: () => _pickScale(fieldContext),
+                    // 폭을 고정하지 않고 글자만큼 (고정 44px 이면 큰 글꼴에서 넘침)
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 32,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '${u.gpaScale}',
+                            style: AppText.bodyBold.copyWith(fontSize: 15),
+                          ),
+                          const Icon(
+                            Icons.expand_more,
+                            size: 14,
+                            color: AppColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
           SectionTitle('어학', key: _languageKey),
           ChipWrap(
@@ -531,7 +558,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   side: BorderSide.none,
                   deleteIconColor: AppColors.subtle,
                   onDeleted: () => context.read<AppState>().updateUser(
-                    (x) => x.copyWith(certificates: [...x.certificates]..removeAt(i)),
+                    (x) => x.copyWith(
+                      certificates: [...x.certificates]..removeAt(i),
+                    ),
                   ),
                 ),
               ActionChip(

@@ -11,6 +11,8 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'record_edit_screen.dart';
 import 'record_report_screen.dart';
+import 'essay_screen.dart';
+import 'saved_essays_screen.dart';
 
 class RecordListScreen extends StatefulWidget {
   const RecordListScreen({super.key, this.scrollController});
@@ -21,11 +23,17 @@ class RecordListScreen extends StatefulWidget {
   State<RecordListScreen> createState() => _RecordListScreenState();
 }
 
-class _RecordListScreenState extends State<RecordListScreen> {
+class _RecordListScreenState extends State<RecordListScreen>
+    with SingleTickerProviderStateMixin {
   final _search = TextEditingController();
+  late final TabController _tabController =
+      TabController(length: 2, vsync: this)..addListener(() {
+        if (!_tabController.indexIsChanging) setState(() {});
+      });
 
   @override
   void dispose() {
+    _tabController.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -38,75 +46,220 @@ class _RecordListScreenState extends State<RecordListScreen> {
   }
 
   /// 제목 · 원문 · STAR 에 검색어가 들어 있는지
-  static bool _matches(ActivityRecord r, String q) =>
-      [r.title, r.raw, r.star.s, r.star.t, r.star.a, r.star.r].any((t) => t.toLowerCase().contains(q));
+  static bool _matches(ActivityRecord r, String q) => [
+    r.title,
+    r.raw,
+    r.star.s,
+    r.star.t,
+    r.star.a,
+    r.star.r,
+  ].any((t) => t.toLowerCase().contains(q));
 
-  void _openEdit(ActivityRecord r) =>
-      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RecordEditScreen(record: r)));
+  void _openEdit(ActivityRecord r) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => RecordEditScreen(record: r)),
+  );
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    // 날짜 순(오래된 기록 → 최근 기록)으로 정렬
-    final sorted = [...state.records]..sort((a, b) => _dateKey(a.date).compareTo(_dateKey(b.date)));
+    final sorted = [...state.records]
+      ..sort((a, b) => _dateKey(a.date).compareTo(_dateKey(b.date)));
     final q = _search.text.trim().toLowerCase();
-    final shown = q.isEmpty ? sorted : sorted.where((r) => _matches(r, q)).toList();
+    final shown = q.isEmpty
+        ? sorted
+        : sorted.where((r) => _matches(r, q)).toList();
+    final isPortfolioTab = _tabController.index == 0;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('활동 기록')),
-      bottomNavigationBar: BottomBar(
-        child: Row(children: [
-          // 좁은 폰에서는 글자가 넘치지 않게 버튼을 살짝 줄여서 보여 줌
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) => FittedBox(
-                fit: BoxFit.scaleDown,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: box.maxWidth),
-                  child: AppButton(
-                    label: '경험 리포트·자기소개서',
-                    expand: false,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(builder: (_) => const RecordReportScreen()),
-                    ),
-                  ),
+      appBar: AppBar(
+        title: const Text('활동 기록'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const RecordReportScreen(),
                 ),
+              ),
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.greenLight,
+                foregroundColor: AppColors.greenDark,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+              ),
+              icon: const Icon(Icons.description_outlined, size: 16),
+              label: const Text(
+                '리포트',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton.outlined(
-            tooltip: '기록 작성',
-            style: IconButton.styleFrom(side: const BorderSide(color: AppColors.green), fixedSize: const Size(50, 50)),
-            onPressed: () => AppNav.toRecordWrite(context),
-            icon: const Icon(Icons.edit_outlined, color: AppColors.green),
-          ),
-        ]),
+        ],
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: AppColors.ink,
+          unselectedLabelColor: AppColors.muted,
+          labelStyle: AppText.bodyBold.copyWith(fontSize: 14),
+          unselectedLabelStyle: AppText.body.copyWith(fontSize: 14),
+          indicatorColor: AppColors.greenDark,
+          indicatorWeight: 2.5,
+          indicatorSize: TabBarIndicatorSize.tab,
+          tabs: const [
+            Tab(text: '포트폴리오'),
+            Tab(text: '자기소개서'),
+          ],
+        ),
       ),
-      body: state.records.isEmpty
-          ? const EmptyState(icon: Icons.edit_note, title: '아직 기록이 없어요', desc: '오늘 한 일을 짧게라도 남겨 보세요.')
-          : ListView(
-              controller: widget.scrollController,
-              padding: const EdgeInsets.all(20),
-              children: [
-                SearchField(
-                  controller: _search,
-                  hint: '제목이나 내용으로 기록 찾기',
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 14),
-                if (shown.isEmpty)
-                  const EmptyState(icon: Icons.search_off, title: '찾는 기록이 없어요', desc: '다른 단어로 검색해 보세요.')
-                else
-                  for (var i = 0; i < shown.length; i++)
-                    RecordCard(
-                      record: shown[i],
-                      // 검색 중에는 순서 번호를 숨김
-                      order: q.isEmpty ? '${i + 1}/${shown.length}' : null,
-                      onEdit: () => _openEdit(shown[i]),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          // 1탭: 포트폴리오
+          Stack(
+            children: [
+              state.records.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.edit_note,
+                      title: '아직 기록이 없어요',
+                      desc: '오늘 한 일을 짧게라도 남겨 보세요.',
+                    )
+                  : ListView(
+                      controller: widget.scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 104),
+                      children: [
+                        SearchField(
+                          controller: _search,
+                          hint: '제목이나 내용으로 기록 찾기',
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        const SizedBox(height: 14),
+                        if (shown.isEmpty)
+                          const EmptyState(
+                            icon: Icons.search_off,
+                            title: '찾는 기록이 없어요',
+                            desc: '다른 단어로 검색해 보세요.',
+                          )
+                        else
+                          for (var i = 0; i < shown.length; i++)
+                            RecordCard(
+                              record: shown[i],
+                              // 검색 중에는 순서 번호를 숨김
+                              order: q.isEmpty
+                                  ? '${i + 1}/${shown.length}'
+                                  : null,
+                              onEdit: () => _openEdit(shown[i]),
+                            ),
+                      ],
                     ),
-              ],
-            ),
+              if (isPortfolioTab)
+                Positioned(
+                  right: 16,
+                  bottom: 24,
+                  child: FloatingActionButton(
+                    elevation: 2,
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.green, width: 1.5),
+                    ),
+                    backgroundColor: AppColors.paper,
+                    foregroundColor: AppColors.greenDark,
+                    onPressed: () => AppNav.toRecordWrite(context),
+                    child: const Icon(Icons.add),
+                  ),
+                ),
+            ],
+          ),
+          // 2탭: 자기소개서
+          ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              AppCard(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const EssayScreen()),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.greenLight,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: const Icon(
+                        Icons.edit_note,
+                        color: AppColors.green,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('AI로 자기소개서 쓰기', style: AppText.bodyBold),
+                          Text(
+                            '가고 싶은 곳과 넣고 싶은 활동을 고르면 AI가 글을 써요',
+                            style: AppText.caption,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.subtle),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('저장한 자기소개서', style: AppText.bodyBold.copyWith(fontSize: 14)),
+              const SizedBox(height: 10),
+              if (state.essays.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 44,
+                    horizontal: 24,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.paper,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.folder_open_outlined,
+                        size: 36,
+                        color: AppColors.subtle,
+                      ),
+                      const SizedBox(height: 10),
+                      Text('아직 저장한 자기소개서가 없어요', style: AppText.bodyBold),
+                      const SizedBox(height: 4),
+                      Text(
+                        'AI 자기소개서에서 글을 쓰고 "저장"을 눌러 보세요.',
+                        style: AppText.small,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                for (var i = 0; i < state.essays.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  SavedEssayListCard(essay: state.essays[i]),
+                ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -123,53 +276,104 @@ class RecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = record;
-    final rows = [('S', r.star.s), ('T', r.star.t), ('A', r.star.a), ('R', r.star.r)];
+    final rows = [
+      ('S', r.star.s),
+      ('T', r.star.t),
+      ('A', r.star.a),
+      ('R', r.star.r),
+    ];
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Expanded(child: Text(r.title, style: AppText.bodyBold)),
-            if (order != null) ...[
-              const SizedBox(width: 8),
-              Text(order!, style: AppText.caption.copyWith(fontSize: 11)),
+          Row(
+            children: [
+              Expanded(child: Text(r.title, style: AppText.bodyBold)),
+              if (order != null) ...[
+                const SizedBox(width: 8),
+                Text(order!, style: AppText.caption.copyWith(fontSize: 11)),
+              ],
+              if (onEdit != null) ...[
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: onEdit,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ]),
+          ),
           Text(r.date, style: AppText.caption.copyWith(fontSize: 11)),
           const SizedBox(height: 6),
           for (final (k, v) in rows)
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 16, child: Text(k, style: AppText.bodyBold.copyWith(fontSize: 12, color: AppColors.green))),
-                Expanded(child: Text(v, style: AppText.small.copyWith(fontSize: 12))),
-              ]),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 16,
+                    child: Text(
+                      k,
+                      style: AppText.bodyBold.copyWith(
+                        fontSize: 12,
+                        color: AppColors.green,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(v, style: AppText.small.copyWith(fontSize: 12)),
+                  ),
+                ],
+              ),
             ),
           if (r.attachments.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final a in r.attachments)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: AppColors.soft, borderRadius: BorderRadius.circular(6)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(a.type == AttachmentType.github ? Icons.code : Icons.attach_file, size: 13, color: AppColors.muted),
-                    const SizedBox(width: 4),
-                    Text(a.name, style: AppText.caption.copyWith(fontSize: 11, color: AppColors.muted)),
-                  ]),
-                ),
-            ]),
-          ],
-          if (onEdit != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onEdit,
-                style: TextButton.styleFrom(foregroundColor: AppColors.muted, visualDensity: VisualDensity.compact),
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: Text('수정', style: AppText.caption.copyWith(color: AppColors.muted)),
-              ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final a in r.attachments)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.soft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          a.type == AttachmentType.github
+                              ? Icons.code
+                              : Icons.attach_file,
+                          size: 13,
+                          color: AppColors.muted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          a.name,
+                          style: AppText.caption.copyWith(
+                            fontSize: 11,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
+          ],
         ],
       ),
     );

@@ -10,6 +10,7 @@ import 'package:hangeoleum/router/main_tabs.dart';
 import 'package:hangeoleum/screens/record/record_report_screen.dart';
 import 'package:hangeoleum/state/app_state.dart';
 import 'package:hangeoleum/theme/app_theme.dart';
+import 'package:hangeoleum/screens/record/record_list_screen.dart';
 
 void main() {
   _registerStepTests();
@@ -73,7 +74,8 @@ void _registerStepTests() {
   test('스크랩: 지원한 공고는 스크랩을 지워도 지원현황에 남음', () {
     final s = AppState();
     bool inScrap(String id) => s.scraps.any((x) => x.opportunityId == id);
-    bool inApplied(String id) => s.appliedScraps.any((x) => x.opportunityId == id);
+    bool inApplied(String id) =>
+        s.appliedScraps.any((x) => x.opportunityId == id);
 
     // o5: 지원 완료(서류 심사) → 스크랩만 지움
     s.toggleScrap('o5');
@@ -82,7 +84,10 @@ void _registerStepTests() {
     // 다시 스크랩해도 지원 단계 그대로
     s.toggleScrap('o5');
     expect(inScrap('o5'), isTrue);
-    expect(s.scraps.firstWhere((x) => x.opportunityId == 'o5').stage, ApplyStage.document);
+    expect(
+      s.scraps.firstWhere((x) => x.opportunityId == 'o5').stage,
+      ApplyStage.document,
+    );
 
     // o6: 스크랩 지운 뒤 지원까지 취소하면 완전히 사라짐
     s.toggleScrap('o6');
@@ -124,7 +129,10 @@ void _registerStepTests() {
     await tester.tap(find.text('스터디'));
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '파이썬 기초 스터디 같이 해요');
-    await tester.enterText(fields.at(2), '4주 동안 파이썬 기초 문법을 같이 공부하고 작은 프로그램을 만들어요.');
+    await tester.enterText(
+      fields.at(2),
+      '4주 동안 파이썬 기초 문법을 같이 공부하고 작은 프로그램을 만들어요.',
+    );
     await tester.tap(find.text('백엔드'));
     await tester.tap(find.text('모집 글 올리기'));
     await tester.pumpAndSettle();
@@ -145,7 +153,7 @@ void _registerStepTests() {
     expect(find.text('서연님의 활동'), findsOneWidget);
     expect(find.text('완료한 활동 18'), findsOneWidget);
 
-    await tester.tap(find.text('활동 기록 9'));
+    await tester.tap(find.text('포트폴리오 9'));
     await tester.pumpAndSettle();
     expect(find.text('카드를 누르면 자세한 내용을 볼 수 있어요.'), findsOneWidget);
   });
@@ -159,7 +167,11 @@ void _registerStepTests() {
     expect(find.text('프로그램 상세'), findsOneWidget);
     expect(find.text('지원 대상'), findsOneWidget);
     expect(find.text('내 조건으로 보면'), findsOneWidget);
-    await tester.dragUntilVisible(find.textContaining('출처 온통청년'), find.byType(ListView), const Offset(0, -300));
+    await tester.dragUntilVisible(
+      find.textContaining('출처 온통청년'),
+      find.byType(ListView),
+      const Offset(0, -300),
+    );
     expect(find.textContaining('출처 온통청년'), findsOneWidget);
 
     await tester.tap(find.byTooltip('스크랩'));
@@ -191,31 +203,55 @@ void _registerStepTests() {
 void _registerReportTests() {
   Future<void> pumpReport(WidgetTester tester, {AppState? state}) async {
     await tester.binding.setSurfaceSize(const Size(390, 3200));
-    await tester.pumpWidget(MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => state ?? AppState()),
-        ChangeNotifierProvider(create: (_) => MainTabs()),
-      ],
-      child: MaterialApp(theme: buildAppTheme(), home: const RecordReportScreen()),
-    ));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => state ?? AppState()),
+          ChangeNotifierProvider(create: (_) => MainTabs()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const RecordReportScreen(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('경험 리포트: 첫 화면은 요약 → AI 자기소개서 → 강점', (tester) async {
+  testWidgets('활동 기록: 자기소개서 탭에서 AI 자기소개서 진입', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AppState()),
+          ChangeNotifierProvider(create: (_) => MainTabs()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const RecordListScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('자기소개서'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI로 자기소개서 쓰기'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 자기소개서'), findsOneWidget);
+    expect(find.text('어디에 낼 자기소개서인가요?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('경험 리포트: 첫 화면은 요약 → 강점 순서로 보임', (tester) async {
     await pumpReport(tester);
     final overviewTop = tester.getTopLeft(find.textContaining('님의 경험 리포트')).dy;
-    final essayTop = tester.getTopLeft(find.text('AI로 자기소개서 쓰기')).dy;
     final strengthTop = tester.getTopLeft(find.textContaining('드러나요')).dy;
-    expect(overviewTop, lessThan(essayTop));
-    expect(essayTop, lessThan(strengthTop));
+    expect(overviewTop, lessThan(strengthTop));
     expect(find.text('자기소개서 초안'), findsNothing);
     expect(find.textContaining('AI 연결 전 더미'), findsNothing);
     expect(find.text('포트폴리오 만들기'), findsNothing);
-
-    await tester.tap(find.text('AI로 자기소개서 쓰기'));
-    await tester.pumpAndSettle();
-    expect(find.text('AI 자기소개서'), findsOneWidget);
-    expect(find.text('어디에 낼 자기소개서인가요?'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -232,7 +268,7 @@ void _registerReportTests() {
     expect(tester.takeException(), isNull);
     await tester.tapAt(const Offset(195, 20));
     await tester.pumpAndSettle();
-    expect(find.textContaining('활동 기록별 역량'), findsNothing);
+    expect(find.textContaining('활동 기록별 역량 · 2개'), findsNothing);
     expect(find.text('추천 직무'), findsOneWidget);
     expect(find.text('데이터 분석 보조'), findsOneWidget);
     expect(find.text('보완할 점'), findsOneWidget);
@@ -240,19 +276,23 @@ void _registerReportTests() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('경험 리포트: 보완할 점 → 맞는 활동 · 바로 기록 · STEP 전체 중에서 고르는 창', (tester) async {
+  testWidgets('경험 리포트: 보완할 점 → 맞는 활동 · 바로 기록 · STEP 전체 중에서 고르는 창', (
+    tester,
+  ) async {
     final state = AppState();
     for (final r in [...state.records]) {
       state.removeRecord(r.id);
     }
-    state.saveRecord(const ActivityRecord(
-      id: 'gap1',
-      step: 1,
-      title: '엑셀 함수 혼자 연습',
-      date: '2026-03-10',
-      raw: '',
-      star: Star(s: '엑셀을 잘 몰랐음', t: '함수 익히기', a: '피벗 정리', r: '시트 하나 완성'),
-    ));
+    state.saveRecord(
+      const ActivityRecord(
+        id: 'gap1',
+        step: 1,
+        title: '엑셀 함수 혼자 연습',
+        date: '2026-03-10',
+        raw: '',
+        star: Star(s: '엑셀을 잘 몰랐음', t: '함수 익히기', a: '피벗 정리', r: '시트 하나 완성'),
+      ),
+    );
     await pumpReport(tester, state: state);
     final gap = find.textContaining('기록이 없어요');
     expect(gap, findsWidgets);
@@ -268,14 +308,21 @@ void _registerReportTests() {
   testWidgets('경험 리포트: 기록이 많으면 창 안에서 스크롤 (폰 390×844)', (tester) async {
     final state = AppState();
     for (var i = 0; i < 8; i++) {
-      state.saveRecord(ActivityRecord(
-        id: 'many$i',
-        step: 1,
-        title: '더미 활동 $i — 제목이 길어도 줄바꿈되는지 확인하는 기록',
-        date: '2026-03-${10 + i}',
-        raw: '',
-        star: const Star(s: '팀 모임에서 데이터 정리가 부족함', t: '엑셀로 정리', a: '매주 정리해서 발표', r: '보고 시간을 개선함'),
-      ));
+      state.saveRecord(
+        ActivityRecord(
+          id: 'many$i',
+          step: 1,
+          title: '더미 활동 $i — 제목이 길어도 줄바꿈되는지 확인하는 기록',
+          date: '2026-03-${10 + i}',
+          raw: '',
+          star: const Star(
+            s: '팀 모임에서 데이터 정리가 부족함',
+            t: '엑셀로 정리',
+            a: '매주 정리해서 발표',
+            r: '보고 시간을 개선함',
+          ),
+        ),
+      );
     }
     await pumpReport(tester, state: state);
     tester.view.physicalSize = const Size(390, 844);
@@ -284,15 +331,29 @@ void _registerReportTests() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('보기 ›'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(
+      find.text('보기 ›'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('보기 ›'));
     await tester.pumpAndSettle();
     expect(find.text('활동 기록별 역량 · 10개'), findsOneWidget);
-    expect(tester.getRect(find.byType(BottomSheet)).height, lessThanOrEqualTo(844 * 0.7 + 1));
+    expect(
+      tester.getRect(find.byType(BottomSheet)).height,
+      lessThanOrEqualTo(844 * 0.7 + 1),
+    );
 
     final titleTop = tester.getTopLeft(find.text('활동 기록별 역량 · 10개')).dy;
     final oldest = find.text('청년센터 독서 동아리 참여');
-    await tester.scrollUntilVisible(oldest, 200, scrollable: find.descendant(of: find.byKey(const ValueKey('record-skills-list')), matching: find.byType(Scrollable)));
+    await tester.scrollUntilVisible(
+      oldest,
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('record-skills-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(oldest, findsOneWidget);
     expect(tester.getTopLeft(find.text('활동 기록별 역량 · 10개')).dy, titleTop);
     expect(tester.takeException(), isNull);

@@ -1,5 +1,5 @@
 // 경험 리포트 — 활동 기록(STAR)으로 본 나의 강점 정리
-//   첫 화면: 요약 카드(활동 기록 '보기' → 기록별 역량 창) → AI로 자기소개서 쓰기 → 한 줄 강점 · 추천 직무 · 보완할 점
+//   화면 구성: 요약 카드(활동 기록 '보기' → 기록별 역량 창) → 강점 · 보완할 점 · 추천 직무
 //   자기소개서는 EssayScreen 에서 AI 가 써요 (목표 → 활동 고르기 → 문항·글자 수)
 // 활동 기록 목록의 '경험 리포트·자기소개서' 에서 진입
 // 강점·추천 직무·보완할 점: AI 키로 실행하면 AI 리포트(services/report_ai.dart, AppState.refreshReport),
@@ -14,9 +14,7 @@ import '../../services/report_ai.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import 'essay_screen.dart';
 import 'gap_actions_sheet.dart';
-import 'saved_essays_screen.dart';
 
 class RecordReportScreen extends StatefulWidget {
   const RecordReportScreen({super.key});
@@ -54,120 +52,124 @@ class _RecordReportScreenState extends State<RecordReportScreen> {
         ),
       );
     }
-    final report = _ReportBuilder(state.user, state.records, ai: state.aiReport);
+    final report = _ReportBuilder(
+      state.user,
+      state.records,
+      ai: state.aiReport,
+    );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('경험 리포트')),
+      backgroundColor: AppColors.paper,
+      appBar: AppBar(
+        backgroundColor: AppColors.paper,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('경험 리포트'),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
           _Overview(report: report),
           if (state.reportLoading)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(children: [
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 8),
-                Text('AI가 기록을 읽고 리포트를 정리하는 중이에요…', style: AppText.caption.copyWith(fontSize: 11.5)),
-              ]),
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'AI가 기록을 읽고 리포트를 정리하는 중이에요…',
+                    style: AppText.caption.copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ),
             )
           else if (report.byAi)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text('AI가 활동 기록을 읽고 정리했어요. 기록을 고치면 다시 정리해요.', style: AppText.caption.copyWith(fontSize: 11.5)),
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                'AI가 활동 기록을 읽고 정리했어요. 기록을 고치면 다시 정리해요.',
+                style: AppText.caption.copyWith(fontSize: 11.5),
+              ),
             ),
-          // AI 자기소개서 (목표 → 활동 고르기 → 문항)
-          AppCard(
-            margin: const EdgeInsets.only(top: 12),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const EssayScreen()),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.greenLight,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
-                  child: const Icon(Icons.edit_note, color: AppColors.green),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('AI로 자기소개서 쓰기', style: AppText.bodyBold),
-                      Text(
-                        '가고 싶은 곳과 넣고 싶은 활동을 고르면 AI가 글을 써요',
-                        style: AppText.caption,
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: AppColors.subtle),
-              ],
-            ),
-          ),
-          const SavedEssaysEntryCard(),
+          const _SubTitle('강점'),
           _StrengthCard(text: report.strength),
-          const _SubTitle('추천 직무'),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, j) in report.jobs.indexed)
-                  Padding(
-                    padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.work_outline,
-                          size: 16,
-                          color: AppColors.green,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                j.name,
-                                style: AppText.bodyBold.copyWith(
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                              Text(
-                                j.reason,
-                                style: AppText.caption,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
           const _SubTitle('보완할 점'),
           if (report.gaps.isEmpty)
-            AppCard(
-              padding: const EdgeInsets.all(14),
+            Container(
+              padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
+              decoration: const BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: AppColors.line, width: 3),
+                ),
+              ),
               child: Text(
                 '모든 역량에 근거 기록이 있어요. 지금처럼 꾸준히 기록해 보세요.',
-                style: AppText.small,
+                style: AppText.small.copyWith(
+                  color: AppColors.muted,
+                  height: 1.55,
+                ),
               ),
             ),
           for (final g in report.gaps)
             _GapRow(
               gap: g,
-              // 바로 STEP 탭으로 가지 않고, 맞는 활동 상세 · 바로 기록 · STEP 전체 중에서 고르게 해요
-              onTap: () => showGapActions(context, skill: g.skill, todo: g.todo, step: g.step, goStep: _goStep),
+              onTap: () => showGapActions(
+                context,
+                skill: g.skill,
+                todo: g.todo,
+                step: g.step,
+                goStep: _goStep,
+              ),
             ),
+          const _SubTitle('추천 직무'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, j) in report.jobs.indexed)
+                Padding(
+                  padding: EdgeInsets.only(top: i == 0 ? 4 : 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.work_outline,
+                          size: 18,
+                          color: AppColors.green,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              j.name,
+                              style: AppText.bodyBold.copyWith(
+                                fontSize: 14,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              j.reason,
+                              style: AppText.small.copyWith(
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -231,7 +233,12 @@ class _ReportBuilder {
   late final List<_Skill> skills = _ai != null && _ai.skills.isNotEmpty
       ? [
           for (final sk in _ai.skills)
-            (name: sk.name, records: records.where((r) => sk.recordIds.contains(r.id)).toList()),
+            (
+              name: sk.name,
+              records: records
+                  .where((r) => sk.recordIds.contains(r.id))
+                  .toList(),
+            ),
         ]
       : _ruleSkills;
 
@@ -248,7 +255,10 @@ class _ReportBuilder {
   /// 이 기록이 근거가 되는 역량 (단어가 많이 맞는 순)
   List<String> skillsOf(ActivityRecord r) {
     if (_ai != null && _ai.skills.isNotEmpty) {
-      return [for (final sk in _ai.skills) if (sk.recordIds.contains(r.id)) sk.name];
+      return [
+        for (final sk in _ai.skills)
+          if (sk.recordIds.contains(r.id)) sk.name,
+      ];
     }
     final names = _skillKeywords.keys.where((k) => score(r, k) > 0).toList();
     return names..sort((a, b) => score(r, b).compareTo(score(r, a)));
@@ -291,7 +301,8 @@ class _ReportBuilder {
       for (final i in user.interests)
         if (_interestJobs.containsKey(i))
           i
-        else if (interestGroupOf(i) case final g? when _interestJobs.containsKey(g))
+        else if (interestGroupOf(i) case final g?
+            when _interestJobs.containsKey(g))
           g,
     }.toList();
     for (final i in interests) {
@@ -304,7 +315,10 @@ class _ReportBuilder {
     }
     if (picked.isEmpty) {
       for (final j in _defaultJobs.jobs) {
-        picked.add((name: j, reason: '관심 분야 전체 · ${_defaultJobs.skill} 역량과 잘 맞아요'));
+        picked.add((
+          name: j,
+          reason: '관심 분야 전체 · ${_defaultJobs.skill} 역량과 잘 맞아요',
+        ));
       }
     }
     return picked;
@@ -338,12 +352,13 @@ class _Overview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final attachments = report.records.fold(
-      0,
-      (sum, r) => sum + r.attachments.length,
-    );
-    return AppCard(
-      color: AppColors.greenLight,
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.paper,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.greenDark, width: 1.2),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -359,72 +374,82 @@ class _Overview extends StatelessWidget {
           const SizedBox(height: 4),
           Text(report.period, style: AppText.small),
           const SizedBox(height: 14),
-          // 공통 StatRow 와 같은 모양. '활동 기록' 칸만 눌러서 기록별 역량 창을 열 수 있게 따로 만듦
+          // 공통 StatRow 와 같은 모양. '활동 기록별 역량' 칸만 눌러서 기록별 역량 창을 열 수 있게 따로 만듦
           Row(
             children: [
               Expanded(
-                child: InkWell(
-                  onTap: () => _showRecordSkills(context, report),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: _Stat(
-                    value: report.records.length,
-                    label: '활동 기록',
-                    tappable: true,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: IntrinsicWidth(
+                    child: InkWell(
+                      onTap: () => _showRecordSkills(context, report),
+                      hoverColor: AppColors.line.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${report.records.length}',
+                                  style: AppText.h2.copyWith(
+                                    color: AppColors.green,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    '보기 ›',
+                                    style: AppText.caption.copyWith(
+                                      fontSize: 11,
+                                      color: AppColors.greenDark,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '활동 기록별 역량',
+                              style: AppText.small.copyWith(
+                                fontSize: 11,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
               Expanded(
-                child: _Stat(value: report.days, label: '활동 기간(일)'),
-              ),
-              Expanded(
-                child: _Stat(value: attachments, label: '첨부 자료'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${report.days}',
+                      style: AppText.h2.copyWith(color: AppColors.green),
+                    ),
+                    Text(
+                      '활동 기간(일)',
+                      style: AppText.small.copyWith(
+                        fontSize: 11,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 숫자 + 라벨 한 칸. tappable 이면 '보기 ›' 표시
-class _Stat extends StatelessWidget {
-  const _Stat({
-    required this.value,
-    required this.label,
-    this.tappable = false,
-  });
-  final int value;
-  final String label;
-  final bool tappable;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text('$value', style: AppText.h2.copyWith(color: AppColors.green)),
-            if (tappable) ...[
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  '보기 ›',
-                  style: AppText.caption.copyWith(
-                    fontSize: 11,
-                    color: AppColors.greenDark,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        Text(label, style: AppText.caption.copyWith(fontSize: 11)),
-      ],
     );
   }
 }
@@ -524,17 +549,18 @@ class _StrengthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.star_outline, size: 18, color: AppColors.green),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: AppText.body.copyWith(fontSize: 13)),
-          ),
-        ],
+    return Container(
+      padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: AppColors.greenDark, width: 3)),
+      ),
+      child: Text(
+        text,
+        style: AppText.body.copyWith(
+          fontSize: 13.5,
+          height: 1.55,
+          color: AppColors.ink,
+        ),
       ),
     );
   }
@@ -546,8 +572,11 @@ class _SubTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 14, bottom: 6),
-    child: Text(text, style: AppText.bodyBold.copyWith(fontSize: 13.5)),
+    padding: const EdgeInsets.only(top: 22, bottom: 8),
+    child: Text(
+      text,
+      style: AppText.bodyBold.copyWith(fontSize: 14, color: AppColors.ink),
+    ),
   );
 }
 
@@ -558,32 +587,46 @@ class _GapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      onTap: onTap,
-      child: Row(
-        children: [
-          const Icon(Icons.lightbulb_outline, size: 18, color: AppColors.amber),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: '${gap.skill} 기록이 없어요 · ',
-                    style: AppText.small.copyWith(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  TextSpan(text: '다음에 ${gap.todo}', style: AppText.small),
-                ],
-              ),
-            ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Container(
+          padding: const EdgeInsets.only(left: 14, top: 4, bottom: 4),
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: AppColors.line, width: 3)),
           ),
-          if (onTap != null)
-            const Icon(Icons.chevron_right, size: 18, color: AppColors.subtle),
-        ],
+          child: Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${gap.skill} 기록이 없어요 · ',
+                        style: AppText.small.copyWith(
+                          color: AppColors.ink,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '다음에 ${gap.todo}',
+                        style: AppText.small.copyWith(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (onTap != null)
+                const Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: AppColors.subtle,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

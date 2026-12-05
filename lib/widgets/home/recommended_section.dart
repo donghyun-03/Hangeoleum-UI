@@ -12,19 +12,8 @@ import '../common.dart';
 
 // ───────────────────────── AI 추천 활동 ─────────────────────────
 
-void _announceAdded(
-  BuildContext context,
-  String title,
-  VoidCallback onUndo,
-) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text("'$title'을(를) 활동에 추가했어요"),
-        action: SnackBarAction(label: '실행 취소', onPressed: onUndo),
-      ),
-    );
+void _announceAdded(BuildContext context, String title, VoidCallback onUndo) {
+  showToast(context, "'$title'을(를) 활동에 추가했어요");
 }
 
 void _openRecommendation(
@@ -55,10 +44,7 @@ void _addRecommendation(
       _announceAdded(
         context,
         recommendation.title,
-        () => state.stopActivity(
-          step: 1,
-          activityId: recommendation.targetId,
-        ),
+        () => state.stopActivity(step: 1, activityId: recommendation.targetId),
       );
       break;
     case HomeRecommendationType.team:
@@ -116,8 +102,10 @@ class RecommendedSection extends StatelessWidget {
                     width: cardWidth,
                     child: _RecommendationCard(
                       rec: items[index],
-                      onDetail: () => _openRecommendation(context, items[index]),
-                      onAdd: () => _addRecommendation(context, state, items[index]),
+                      onDetail: () =>
+                          _openRecommendation(context, items[index]),
+                      onAdd: () =>
+                          _addRecommendation(context, state, items[index]),
                     ),
                   ),
                 ],
@@ -165,10 +153,7 @@ class _RecommendationCard extends StatelessWidget {
             children: [
               Text(rec.detail, style: AppText.caption),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 1,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                 decoration: BoxDecoration(
                   color: AppColors.line,
                   borderRadius: BorderRadius.circular(999),

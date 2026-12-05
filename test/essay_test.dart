@@ -22,8 +22,19 @@ class _FakeEssay implements EssayService {
   EssayTarget? target;
 
   @override
-  Future<Recommendation> recommend(EssayTarget target, List<ActivityRecord> records) async => Recommendation(
-    advice: {for (final (i, r) in records.indexed) r.id: RecordAdvice(id: r.id, recommended: i == 0, reason: '이유 $i', tip: '팁 $i')},
+  Future<Recommendation> recommend(
+    EssayTarget target,
+    List<ActivityRecord> records,
+  ) async => Recommendation(
+    advice: {
+      for (final (i, r) in records.indexed)
+        r.id: RecordAdvice(
+          id: r.id,
+          recommended: i == 0,
+          reason: '이유 $i',
+          tip: '팁 $i',
+        ),
+    },
     gaps: const [ExperienceGap(competency: '협업', message: '팀 경험을 기록해 보세요.')],
   );
 
@@ -79,9 +90,15 @@ void main() {
     );
 
     // ① 목표: 기업 + 직무 + 공공기관(블라인드)
-    await t.enterText(find.widgetWithText(TextField, '예: 카카오, 한국전력공사'), '한국전력공사');
-    await _tapText(t, '서비스 기획');
-    await _tapText(t, '공공기관');
+    await t.enterText(
+      find.widgetWithText(TextField, '예: 카카오, 한국전력공사'),
+      '한국전력공사',
+    );
+    await t.enterText(
+      find.widgetWithText(TextField, '예: 서비스 기획 (아직 없으면 비워 두세요)'),
+      '서비스 기획',
+    );
+    await _tapText(t, '공기업·공공기관');
     expect(find.textContaining('블라인드 채용'), findsOneWidget);
     await _tapText(t, '다음: AI 추천 받기');
 
@@ -111,12 +128,21 @@ void main() {
     expect(find.text('이 조건으로 다시 쓰기'), findsOneWidget);
 
     // 회사 문항을 직접 넣으면 그걸로 써요
-    await t.enterText(find.widgetWithText(TextField, '회사 문항이 있으면 그대로 붙여 넣어 주세요 (선택)'), '우리 회사에 지원한 이유는?');
+    await _tapText(t, '직접 입력');
+    await t.enterText(
+      find.widgetWithText(TextField, '회사 문항이 있으면 그대로 붙여 넣어 주세요'),
+      '우리 회사에 지원한 이유는?',
+    );
     await t.pump();
 
     // 질문에 답하면 '답 넣고 다시 쓰기'
-    final field = find.widgetWithText(TextField, '짧게 적어도 돼요');
-    await t.ensureVisible(field);
+    final field = find.byType(TextField).last;
+    await t.dragUntilVisible(
+      field,
+      find.byType(ListView).first,
+      const Offset(0, -250),
+    );
+    await t.pumpAndSettle();
     await t.enterText(field, '4명');
     await t.pump();
     await _tapText(t, '답 넣고 다시 쓰기');
@@ -134,7 +160,10 @@ void main() {
     expect(saved.job, '서비스 기획');
     expect(saved.question, '우리 회사에 지원한 이유는?');
     expect(saved.questionKey, isNull, reason: '회사 문항을 직접 넣음');
-    expect([for (final s in saved.sources) s.recordId], [records[1].id, records[0].id]);
+    expect(
+      [for (final s in saved.sources) s.recordId],
+      [records[1].id, records[0].id],
+    );
 
     await t.tap(find.byTooltip('저장한 자기소개서'));
     await t.pumpAndSettle();
@@ -143,7 +172,11 @@ void main() {
     expect(find.text('어디에 낸 글인가요'), findsOneWidget);
     expect(find.text('한국전력공사'), findsOneWidget);
     expect(find.text('우리 회사에 지원한 이유는?'), findsOneWidget);
-    await t.dragUntilVisible(find.text(records[0].title), find.byType(ListView), const Offset(0, -200));
+    await t.dragUntilVisible(
+      find.text(records[0].title),
+      find.byType(ListView),
+      const Offset(0, -200),
+    );
     await t.pumpAndSettle();
     expect(find.text(records[1].title), findsOneWidget);
     expect(find.text(records[0].title), findsOneWidget);
@@ -163,7 +196,10 @@ void main() {
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EssayScreen())),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const EssayScreen()),
+                ),
                 child: const Text('열기'),
               ),
             ),
@@ -172,15 +208,14 @@ void main() {
       ),
     );
     await _tapText(t, '열기');
-    await _tapText(t, '서비스 기획');
+    await t.enterText(
+      find.widgetWithText(TextField, '예: 서비스 기획 (아직 없으면 비워 두세요)'),
+      '서비스 기획',
+    );
     await _tapText(t, '다음: AI 추천 받기');
     await _tapText(t, '다음: 문항 고르기 (1개)');
     await _tapText(t, '자기소개서 쓰기');
-    // 뒤로 → 활동 고르기 → 목표 → 나가기 직전에 확인
-    await t.pageBack();
-    await t.pumpAndSettle();
-    await t.pageBack();
-    await t.pumpAndSettle();
+    // 어느 단계에서든 뒤로 가기 시 바로 나가기 확인 팝업이 떠야 함
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('저장하지 않은 자기소개서가 있어요'), findsOneWidget);
@@ -193,7 +228,9 @@ void main() {
     final sent = <Map<String, dynamic>>[];
     final client = MockClient((req) async {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
-      final user = jsonDecode((body['messages'] as List)[1]['content'] as String) as Map<String, dynamic>;
+      final user =
+          jsonDecode((body['messages'] as List)[1]['content'] as String)
+              as Map<String, dynamic>;
       sent.add(user);
       final Map<String, dynamic> content;
       if (user.containsKey('question')) {
@@ -212,7 +249,8 @@ void main() {
       } else {
         content = {
           'items': [
-            for (final id in ['a', 'b', 'c', 'd']) {'id': id, 'recommended': true, 'reason': 'r', 'tip': ''},
+            for (final id in ['a', 'b', 'c', 'd'])
+              {'id': id, 'recommended': true, 'reason': 'r', 'tip': ''},
             {'id': 'zzz', 'recommended': true},
           ],
           'gaps': [
@@ -247,14 +285,24 @@ void main() {
     final records = [
       for (final id in ['a', 'b', 'c', 'd']) rec(id),
     ];
-    const target = EssayTarget(job: '', interests: ['IT·데이터'], companyType: '대기업');
+    const target = EssayTarget(
+      job: '',
+      interests: ['IT·데이터'],
+      companyType: '대기업',
+    );
     expect(target.label, 'IT·데이터');
 
     final r = await svc.recommend(target, records);
     expect(r.advice.containsKey('zzz'), false);
     expect(r.recommendedIds, ['a', 'b', 'c']);
 
-    final e = await svc.write(target, [records[1]], question: '문항', limit: 100, answers: {'몇 명?': '4명', '빈 답': ' '});
+    final e = await svc.write(
+      target,
+      [records[1]],
+      question: '문항',
+      limit: 100,
+      answers: {'몇 명?': '4명', '빈 답': ' '},
+    );
     expect(sent.length, 3); // 추천 1 + 쓰기 1 + 줄이기 1
     expect(sent[1]['extra_answers'], [
       {'q': '몇 명?', 'a': '4명'},

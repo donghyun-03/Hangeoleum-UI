@@ -47,14 +47,8 @@ class _AllScreenState extends State<AllScreen> {
       (
         Icons.edit_note,
         '활동 기록',
-        '오늘 한 일을 STAR로 정리',
-        () => Navigator.pushNamed(context, Routes.recordList),
-      ),
-      (
-        Icons.folder_outlined,
-        '내 경험 정리',
         '경험 리포트 · 포트폴리오 · 자기소개서',
-        () => AppNav.toComingSoon(context, '내 경험 정리'),
+        () => Navigator.pushNamed(context, Routes.recordList),
       ),
       if (!state.isInstitution)
         (
@@ -87,17 +81,13 @@ class _AllScreenState extends State<AllScreen> {
         '모여서 2-3명이 4주 도전',
         () => _goTab(MainTab.step, step: 2),
       ),
-      (
-        Icons.notifications_none,
-        '알림',
-        '맞춤 알림 · 마감 임박 소식',
-        () => Navigator.pushNamed(context, Routes.notifications),
-      ),
       if (!state.isInstitution)
         (
           Icons.key_outlined,
           'AI 연결',
-          hasLlmKey ? '지금: ${state.aiSourceLabel}' : '내 AI 키를 넣고 STAR 정리·추천·자기소개서 쓰기',
+          hasLlmKey
+              ? '지금: ${state.aiSourceLabel}'
+              : '내 AI 키를 넣고 STAR 정리·추천·자기소개서 쓰기',
           () => Navigator.pushNamed(context, Routes.aiSettings),
         ),
       if (state.isInstitution)
@@ -158,10 +148,7 @@ class _AllScreenState extends State<AllScreen> {
             hint: '서비스, 활동, 채용 검색',
             onChanged: (_) => setState(() {}),
           ),
-          if (q.isEmpty) ...[
-            const SizedBox(height: 14),
-            const _ProfileCard(),
-          ],
+          if (q.isEmpty) ...[const SizedBox(height: 14), const _ProfileCard()],
           if (results.isNotEmpty) ...[
             SectionTitle('활동 · 채용', aside: '${results.length}건'),
             for (final o in results)
@@ -244,7 +231,6 @@ class _AllScreenState extends State<AllScreen> {
   }
 }
 
-
 /// 홈에서 옮겨온 프로필 카드.
 /// 위: 아바타 · 이름 · 목표 뱃지(이름 아래) · '내 정보 ›' (여기를 눌러야 내 정보)
 /// 아래: 빠른 설정 2분할 (개인 정보 수정 | 목표·진단 기준 변경). 기관은 진단 기준이 없어 '개인 정보 수정'만 보입니다.
@@ -270,9 +256,9 @@ class _ProfileCard extends StatelessWidget {
     final targetLabel = isInstitution ? null : state.readiness.target.label;
 
     void openEdit() => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ProfileEditScreen()),
-        );
+      context,
+      MaterialPageRoute(builder: (_) => const ProfileEditScreen()),
+    );
 
     return AppCard(
       margin: EdgeInsets.zero,
@@ -404,10 +390,8 @@ class _ProfileCard extends StatelessWidget {
                       child: _QuickAction(
                         icon: Icons.tune,
                         label: '목표·진단 기준 변경',
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          Routes.diagnosisEdit,
-                        ),
+                        onTap: () =>
+                            Navigator.pushNamed(context, Routes.diagnosisEdit),
                       ),
                     ),
                   ],
