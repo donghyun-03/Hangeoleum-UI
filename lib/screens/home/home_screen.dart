@@ -841,7 +841,7 @@ class _ReadinessDonut extends StatelessWidget {
               progress: (score / 100).clamp(0.0, 1.0).toDouble(),
             ),
           ),
-          Column(
+                    Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(

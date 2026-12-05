@@ -87,6 +87,12 @@ class _AllScreenState extends State<AllScreen> {
         '모여서 2-3명이 4주 도전',
         () => _goTab(MainTab.step, step: 2),
       ),
+      (
+        Icons.notifications_none,
+        '알림',
+        '맞춤 알림 · 마감 임박 소식',
+        () => Navigator.pushNamed(context, Routes.notifications),
+      ),
       if (!state.isInstitution)
         (
           Icons.key_outlined,
