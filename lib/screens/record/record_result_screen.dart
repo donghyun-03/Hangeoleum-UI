@@ -11,7 +11,11 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
 class RecordResultScreen extends StatefulWidget {
-  const RecordResultScreen({super.key, required this.draft, this.questions = const []});
+  const RecordResultScreen({
+    super.key,
+    required this.draft,
+    this.questions = const [],
+  });
   final ActivityRecord draft;
 
   /// AI 가 "이걸 알려 주면 더 좋아져요" 하고 물어본 질문 (최대 2개)
@@ -31,7 +35,8 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
   bool _loading = false;
   String? _error;
 
-  TextEditingController _answerOf(String q) => _answers.putIfAbsent(q, TextEditingController.new);
+  TextEditingController _answerOf(String q) =>
+      _answers.putIfAbsent(q, TextEditingController.new);
 
   // 질문에 답한 내용을 붙여 AI 에게 다시 정리받아요
   Future<void> _improve() async {
@@ -53,7 +58,8 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
         _raw = memo;
         if (r.star != null) _star = r.star!;
         // 사용자가 제목을 안 고쳤을 때만 새 제목으로 바꿔요
-        if (r.title != null && _title.text == widget.draft.title) _title.text = r.title!;
+        if (r.title != null && _title.text == widget.draft.title)
+          _title.text = r.title!;
         _editing = null;
         for (final c in _answers.values) {
           c.dispose();
@@ -82,17 +88,24 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
     super.dispose();
   }
 
-  String _get(String k) => switch (k) { 's' => _star.s, 't' => _star.t, 'a' => _star.a, _ => _star.r };
+  String _get(String k) => switch (k) {
+    's' => _star.s,
+    't' => _star.t,
+    'a' => _star.a,
+    _ => _star.r,
+  };
 
   void _set(String k, String v) => _star = switch (k) {
-        's' => _star.copyWith(s: v),
-        't' => _star.copyWith(t: v),
-        'a' => _star.copyWith(a: v),
-        _ => _star.copyWith(r: v),
-      };
+    's' => _star.copyWith(s: v),
+    't' => _star.copyWith(t: v),
+    'a' => _star.copyWith(a: v),
+    _ => _star.copyWith(r: v),
+  };
 
   void _save() {
-    context.read<AppState>().saveRecord(widget.draft.copyWith(title: _title.text.trim(), star: _star, raw: _raw));
+    context.read<AppState>().saveRecord(
+      widget.draft.copyWith(title: _title.text.trim(), star: _star, raw: _raw),
+    );
     showToast(context, '기록을 저장했어요');
     // 활동 기록 목록 화면에서 왔으면 거기로, 아니면 메인으로 돌아가 활동 기록 탭 열기
     final nav = Navigator.of(context);
@@ -111,78 +124,150 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('AI가 정리했어요')),
       bottomNavigationBar: BottomBar(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          AppButton(label: '저장하기', onPressed: _loading ? null : _save),
-          const SizedBox(height: 8),
-          AppButton(label: '다시 정리하기', variant: ButtonVariant.ghost, onPressed: () => Navigator.pop(context)),
-        ]),
+        child: Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: '다시 정리하기',
+                variant: ButtonVariant.ghost,
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: '저장하기',
+                onPressed: _loading ? null : _save,
+              ),
+            ),
+          ],
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           AppCard(
-            color: AppColors.soft,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('내가 적은 내용을 정리했어요', style: AppText.bodyBold.copyWith(fontSize: 13)),
-              Text('확인하고 고친 뒤에 저장하세요.', style: AppText.small.copyWith(fontSize: 12)),
-            ]),
-          ),
-          AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              TagBadge('STEP ${d.step}', tone: BadgeTone.gray),
-              const SizedBox(height: 8),
-              LabeledField(controller: _title),
-              for (final k in _labels.keys) ...[
-                const SizedBox(height: 14),
-                Row(children: [
-                  Expanded(child: Text(_labels[k]!, style: AppText.bodyBold.copyWith(fontSize: 12, color: AppColors.green))),
-                  GestureDetector(
-                    onTap: () => setState(() => _editing = _editing == k ? null : k),
-                    child: Text(_editing == k ? '완료' : '수정', style: AppText.caption),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TagBadge('STEP ${d.step}', tone: BadgeTone.gray),
+                const SizedBox(height: 10),
+                Text(
+                  '내가 적은 내용을 정리했어요',
+                  style: AppText.bodyBold.copyWith(fontSize: 14),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '확인하고 고친 뒤에 저장하세요.',
+                  style: AppText.small.copyWith(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                LabeledField(controller: _title),
+                for (final k in _labels.keys) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _labels[k]!,
+                          style: AppText.bodyBold.copyWith(
+                            fontSize: 12,
+                            color: AppColors.green,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () =>
+                            setState(() => _editing = _editing == k ? null : k),
+                        child: Text(
+                          _editing == k ? '완료' : '수정',
+                          style: AppText.caption,
+                        ),
+                      ),
+                    ],
                   ),
-                ]),
-                const SizedBox(height: 4),
-                if (_editing == k)
-                  LabeledField(initialValue: _get(k), maxLines: 4, onChanged: (v) => _set(k, v))
-                else
-                  Text(_get(k), style: AppText.small.copyWith(fontSize: 13)),
-              ],
-              if (d.attachments.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text('첨부 ${d.attachments.length}개', style: AppText.bodyBold.copyWith(fontSize: 12, color: AppColors.muted)),
-                for (final a in d.attachments)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(children: [
-                      Icon(a.type == AttachmentType.github ? Icons.code : Icons.insert_drive_file_outlined, size: 14, color: AppColors.subtle),
-                      const SizedBox(width: 6),
-                      Expanded(child: Text(a.name, style: AppText.caption.copyWith(color: AppColors.muted), overflow: TextOverflow.ellipsis)),
-                    ]),
+                  const SizedBox(height: 4),
+                  if (_editing == k)
+                    LabeledField(
+                      initialValue: _get(k),
+                      maxLines: 4,
+                      onChanged: (v) => _set(k, v),
+                    )
+                  else
+                    Text(_get(k), style: AppText.small.copyWith(fontSize: 13)),
+                ],
+                if (d.attachments.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    '첨부 ${d.attachments.length}개',
+                    style: AppText.bodyBold.copyWith(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                    ),
                   ),
+                  for (final a in d.attachments)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            a.type == AttachmentType.github
+                                ? Icons.code
+                                : Icons.insert_drive_file_outlined,
+                            size: 14,
+                            color: AppColors.subtle,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              a.name,
+                              style: AppText.caption.copyWith(
+                                color: AppColors.muted,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ],
-            ]),
+            ),
           ),
           // AI 가 물어본 질문 — 답하면 숫자·역할이 들어간 STAR 로 다시 정리
           if (_questions.isNotEmpty)
             AppCard(
               color: AppColors.soft,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('이걸 알려 주면 더 좋아져요', style: AppText.bodyBold.copyWith(fontSize: 13)),
-                Text('숫자나 맡은 역할이 들어가면 자소서에 쓰기 좋아요.', style: AppText.small.copyWith(fontSize: 12)),
-                for (final q in _questions) ...[
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '이걸 알려 주면 더 좋아져요',
+                    style: AppText.bodyBold.copyWith(fontSize: 13),
+                  ),
+                  Text(
+                    '숫자나 맡은 역할이 들어가면 자소서에 쓰기 좋아요.',
+                    style: AppText.small.copyWith(fontSize: 12),
+                  ),
+                  for (final q in _questions) ...[
+                    const SizedBox(height: 12),
+                    Text(q, style: AppText.body.copyWith(fontSize: 13)),
+                    const SizedBox(height: 6),
+                    LabeledField(
+                      controller: _answerOf(q),
+                      hint: '짧게 적어도 돼요',
+                      maxLines: 2,
+                    ),
+                  ],
+                  ErrorText(_error),
                   const SizedBox(height: 12),
-                  Text(q, style: AppText.body.copyWith(fontSize: 13)),
-                  const SizedBox(height: 6),
-                  LabeledField(controller: _answerOf(q), hint: '짧게 적어도 돼요', maxLines: 2),
+                  AppButton(
+                    label: _loading ? 'AI가 다시 정리하는 중…' : '답 넣고 다시 정리하기',
+                    variant: ButtonVariant.outline,
+                    onPressed: _loading ? null : _improve,
+                  ),
                 ],
-                ErrorText(_error),
-                const SizedBox(height: 12),
-                AppButton(
-                  label: _loading ? 'AI가 다시 정리하는 중…' : '답 넣고 다시 정리하기',
-                  variant: ButtonVariant.outline,
-                  onPressed: _loading ? null : _improve,
-                ),
-              ]),
+              ),
             ),
         ],
       ),
