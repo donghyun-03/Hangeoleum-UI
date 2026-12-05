@@ -58,8 +58,9 @@ class _RecordResultScreenState extends State<RecordResultScreen> {
         _raw = memo;
         if (r.star != null) _star = r.star!;
         // 사용자가 제목을 안 고쳤을 때만 새 제목으로 바꿔요
-        if (r.title != null && _title.text == widget.draft.title)
+        if (r.title != null && _title.text == widget.draft.title) {
           _title.text = r.title!;
+        }
         _editing = null;
         for (final c in _answers.values) {
           c.dispose();

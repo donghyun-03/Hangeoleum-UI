@@ -454,48 +454,6 @@ class _Overview extends StatelessWidget {
   }
 }
 
-/// 숫자 + 라벨 한 칸. tappable 이면 '보기 ›' 표시
-class _Stat extends StatelessWidget {
-  const _Stat({
-    required this.value,
-    required this.label,
-    this.tappable = false,
-  });
-  final int value;
-  final String label;
-  final bool tappable;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text('$value', style: AppText.h2.copyWith(color: AppColors.green)),
-            if (tappable) ...[
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  '보기 ›',
-                  style: AppText.caption.copyWith(
-                    fontSize: 11,
-                    color: AppColors.greenDark,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        Text(label, style: AppText.caption.copyWith(fontSize: 11)),
-      ],
-    );
-  }
-}
-
 /// 활동 기록마다 어떤 역량의 근거인지 보여 주는 아래 창
 void _showRecordSkills(BuildContext context, _ReportBuilder report) {
   final records = report.records.reversed.toList(); // 최근 기록 먼저

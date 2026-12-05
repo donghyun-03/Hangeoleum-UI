@@ -112,8 +112,9 @@ class _EssayScreenState extends State<EssayScreen> {
     try {
       await job();
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'AI가 답하지 못했어요. 잠시 뒤 다시 눌러 주세요. ($e)');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -281,16 +282,9 @@ class _EssayScreenState extends State<EssayScreen> {
   }
 
   Future<void> _back() async {
-    if (_step == 0 || _loading) {
-      if (!_loading && !await _confirmLeave()) return;
-      if (mounted) Navigator.pop(context);
-    } else {
-      setState(() {
-        if (_step == 2) _resetEssayStep();
-        _step--;
-        _error = null;
-      });
-    }
+    if (_loading) return;
+    if (!await _confirmLeave()) return;
+    if (mounted) Navigator.pop(context);
   }
 
   /// 부족한 경험을 이 화면에서 바로 적기 (AI 가 STAR 로 정리해서 저장)
@@ -314,7 +308,7 @@ class _EssayScreenState extends State<EssayScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     return PopScope(
-      canPop: _step == 0 && !_unsaved,
+      canPop: !_unsaved && !_loading,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -359,11 +353,12 @@ class _EssayScreenState extends State<EssayScreen> {
   }
 
   Widget _bottom(AppState state) {
-    if (_loading)
+    if (_loading) {
       return AppButton(
         label: _step == 2 ? 'AI가 자소서를 쓰는 중…' : 'AI가 추천하는 중…',
         onPressed: null,
       );
+    }
     final essay = _essay;
     final hasAnswers =
         essay != null && _answers.values.any((c) => c.text.trim().isNotEmpty);
@@ -770,38 +765,48 @@ class _EssayScreenState extends State<EssayScreen> {
                 const SizedBox(width: 4),
                 Expanded(
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      for (final n in _limits)
-                        InkWell(
-                          onTap: () => setState(() => _limit = n),
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: n == _limit
-                                  ? AppColors.greenLight
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                            child: Text(
-                              '$n자',
-                              style: AppText.small.copyWith(
-                                fontSize: 13,
+                      for (final (i, n) in _limits.indexed) ...[
+                        if (i > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() => _limit = n),
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                                vertical: 6,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
                                 color: n == _limit
-                                    ? AppColors.greenDark
-                                    : AppColors.muted,
-                                fontWeight: n == _limit
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
+                                    ? AppColors.greenLight
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '$n자',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: AppText.small.copyWith(
+                                    fontSize: 13,
+                                    color: n == _limit
+                                        ? AppColors.greenDark
+                                        : AppColors.muted,
+                                    fontWeight: n == _limit
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),

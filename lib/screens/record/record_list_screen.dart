@@ -293,6 +293,21 @@ class RecordCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(order!, style: AppText.caption.copyWith(fontSize: 11)),
               ],
+              if (onEdit != null) ...[
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: onEdit,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           Text(r.date, style: AppText.caption.copyWith(fontSize: 11)),
@@ -359,22 +374,6 @@ class RecordCard extends StatelessWidget {
               ],
             ),
           ],
-          if (onEdit != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onEdit,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.muted,
-                  visualDensity: VisualDensity.compact,
-                ),
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: Text(
-                  '수정',
-                  style: AppText.caption.copyWith(color: AppColors.muted),
-                ),
-              ),
-            ),
         ],
       ),
     );
