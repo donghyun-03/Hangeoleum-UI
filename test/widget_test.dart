@@ -5,9 +5,11 @@ import 'package:provider/provider.dart';
 
 import 'package:hangeoleum/data/mock_data.dart';
 import 'package:hangeoleum/main.dart';
+import 'package:hangeoleum/screens/record/portfolio_section.dart';
 import 'package:hangeoleum/models/models.dart';
 import 'package:hangeoleum/router/main_tabs.dart';
 import 'package:hangeoleum/screens/record/record_report_screen.dart';
+import 'package:hangeoleum/screens/program/program_detail_screen.dart';
 import 'package:hangeoleum/state/app_state.dart';
 import 'package:hangeoleum/theme/app_theme.dart';
 import 'package:hangeoleum/screens/record/record_list_screen.dart';
@@ -32,7 +34,7 @@ void main() {
     expect(find.text('작은 성취'), findsWidgets);
   });
 
-  testWidgets('스크랩: 전체 탭에서 들어가 지원 여부 바꾸기', (tester) async {
+  testWidgets('스크랩: 전체 탭에서 들어가 STEP 으로 나눠 보고, 누르면 상세로', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 900));
     await tester.pumpWidget(const HangeoleumApp());
     await tester.pump(const Duration(seconds: 2));
@@ -45,8 +47,19 @@ void main() {
     await tester.tap(find.text('활동 스크랩'));
     await tester.pumpAndSettle();
     expect(find.text('활동 스크랩'), findsOneWidget);
-    await tester.tap(find.text('지원했어요').last);
+    expect(find.text('지원했어요'), findsNothing); // 지원 표시는 공고 상세에서
+
+    // STEP 1 로 거르면 (샘플은 STEP 4 공고만 스크랩) 빈 안내
+    await tester.tap(find.byKey(const ValueKey('scrap-step-1')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('STEP 1 에서 스크랩한 활동이 없어요'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('scrap-step-4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('scrap-o7')));
+    await tester.pumpAndSettle();
+    expect(find.text('프로그램 상세'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-applied')), findsOneWidget);
   });
 }
 
@@ -142,20 +155,25 @@ void _registerStepTests() {
     await _flush(tester);
   });
 
-  testWidgets('팀원 프로필 → 완료한 미션 · 활동 기록 자세히 보기', (tester) async {
+  testWidgets('팀원 프로필 → 활동 기록 화면처럼 포트폴리오 · 자기소개서 (보기만)', (tester) async {
     await _enterStep(tester, 2);
     await tester.tap(find.byTooltip('서연 프로필'));
     await tester.pumpAndSettle();
-    expect(find.text('최근 활동 기록'), findsOneWidget);
+    expect(find.text('최근 활동 기록'), findsNothing); // 예전 화면 아님
+    expect(find.textContaining('포트폴리오 '), findsWidgets);
 
-    await tester.tap(find.text('완료한 미션'));
+    // 카드를 누르면 그 활동의 포트폴리오 (팀원 것은 보기만: 활동중으로 변경·삭제 없음)
+    await tester.tap(find.byType(PortfolioCard).first);
     await tester.pumpAndSettle();
-    expect(find.text('서연님의 활동'), findsOneWidget);
-    expect(find.text('완료한 활동 18'), findsOneWidget);
+    expect(find.text('포트폴리오'), findsOneWidget);
+    expect(find.byKey(const ValueKey('portfolio-reopen')), findsNothing);
+    expect(find.byTooltip('활동 삭제하기'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.text('포트폴리오 9'));
+    await tester.tap(find.textContaining('자기소개서 '));
     await tester.pumpAndSettle();
-    expect(find.text('카드를 누르면 자세한 내용을 볼 수 있어요.'), findsOneWidget);
+    expect(find.text('공개한 자기소개서가 없어요'), findsOneWidget);
   });
 
   testWidgets('STEP 3: 온통청년 정책 카드 → 프로그램 상세 → 스크랩', (tester) async {
@@ -195,7 +213,99 @@ void _registerStepTests() {
     await tester.pumpAndSettle();
     expect(find.text('취업 지원현황'), findsOneWidget);
     expect(find.text('데이터 입력 사원 모집'), findsOneWidget);
-    expect(find.text('면접 예정'), findsOneWidget);
+    expect(find.text('진행 중'), findsNothing, reason: '현황 숫자는 뺌');
+
+    // 단계 버튼을 누르면 바로 바뀜
+    final state = Provider.of<AppState>(tester.element(find.text('취업 지원현황')), listen: false);
+    await tester.tap(find.byKey(const ValueKey('stage-o5-passed')));
+    await tester.pumpAndSettle();
+    expect(state.scraps.firstWhere((x) => x.opportunityId == 'o5').stage, ApplyStage.passed);
+    await tester.tap(find.byKey(const ValueKey('stage-o5-passed'))); // 합격 칸을 한 번 더 → 불합격
+    await tester.pumpAndSettle();
+    expect(state.scraps.firstWhere((x) => x.opportunityId == 'o5').stage, ApplyStage.failed);
+
+    // 카드를 누르면 공고 상세
+    await tester.tap(find.text('데이터 입력 사원 모집'));
+    await tester.pumpAndSettle();
+    expect(find.text('프로그램 상세'), findsOneWidget);
+  });
+
+  testWidgets('STEP 4: 활동에 추가한 공고 → AI 자기소개서 쓰기는 회사·공고 직무로 채워짐', (tester) async {
+    await _enterStep(tester, 4);
+    final state = Provider.of<AppState>(tester.element(find.text('회사명, 직무로 검색')), listen: false);
+    state.addHomeOpportunity(id: 'o6', step: 4);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const ProgramDetailScreen(programId: 'o6')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('detail-essay')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '한빛물류'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '사무 보조 (문서·자료 정리)'), findsOneWidget);
+  });
+
+  testWidgets('STEP 4: 활동 완료를 누르면 제출한 자기소개서를 고르고 지원현황에 남음', (tester) async {
+    await _enterStep(tester, 4);
+    final state = Provider.of<AppState>(tester.element(find.text('회사명, 직무로 검색')), listen: false);
+    state.addHomeOpportunity(id: 'o7', step: 4);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const ProgramDetailScreen(programId: 'o7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('detail-activity')));
+    await tester.pumpAndSettle();
+    expect(find.text('제출한 자기소개서'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('submit-option-')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('submit-confirm')));
+    await tester.pumpAndSettle();
+    expect(state.isApplied('o7'), isTrue);
+    expect(state.isHomeActivityDone(step: 4, activityId: 'o7'), isTrue);
+    expect(state.submittedEssayId('o7'), isNull);
+    await _flush(tester);
+  });
+
+  testWidgets('활동제공자: 일반 화면으로 들어가고 홈 오른쪽 위에서 활동제공자 화면으로 전환', (tester) async {
+    addTearDown(() => mockOpportunities.removeWhere((o) => o.id.startsWith('pg-sample-')));
+    await tester.binding.setSurfaceSize(const Size(400, 1600));
+    await tester.pumpWidget(const HangeoleumApp());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('활동제공자 → 홈'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('provider-add')), findsNothing);
+    expect(find.byKey(const ValueKey('home-notifications')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('provider-switch')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('provider-add')), findsOneWidget);
+    // 미리보기는 시연용 활동 2개 + 참가자가 들어 있어요
+    await tester.tap(find.byKey(const ValueKey('provider-step-4')));
+    await tester.pumpAndSettle();
+    expect(find.text('2027 신입 데이터 분석가 채용'), findsOneWidget);
+    expect(find.text('청년 데이터 분석 입문 부트캠프'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('provider-applicants-pg-sample-job')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chart-gender')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('applicants-list')));
+    await tester.pumpAndSettle();
+    expect(find.text('전체 12명'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filter-region')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('region-search')), '구');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('region-경상북도 구미시')));
+    await tester.pumpAndSettle();
+    expect(find.text('3명 / 전체 12명'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filter-gender')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('gender-male')));
+    await tester.pumpAndSettle();
+    expect(find.text('2명 / 전체 12명'), findsOneWidget);
+    Navigator.of(tester.element(find.text('참가자 목록'))).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('현황분석'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('provider-switch')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('provider-add')), findsNothing);
   });
 }
 

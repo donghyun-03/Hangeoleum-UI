@@ -9,11 +9,14 @@ import 'package:hangeoleum/data/mock_data.dart';
 import 'package:hangeoleum/data/user_profile_store.dart';
 import 'package:hangeoleum/models/diagnosis_profile.dart';
 import 'package:hangeoleum/models/models.dart';
+import 'package:hangeoleum/models/portfolio.dart';
+import 'package:hangeoleum/models/program_applicant.dart';
 import 'package:hangeoleum/models/posting_criteria.dart';
 import 'package:hangeoleum/models/saved_essay.dart';
 import 'package:hangeoleum/models/team_models.dart';
 import 'package:hangeoleum/services/report_ai.dart';
 import 'package:hangeoleum/state/app_state.dart';
+import 'package:hangeoleum/widgets/common.dart';
 
 /// Firestore 대신 Map 에 JSON 으로 저장하는 가짜 서버
 class FakeBackend implements Backend {
@@ -38,6 +41,9 @@ class FakeBackend implements Backend {
 
   @override
   String? get currentUid => signedIn;
+
+  @override
+  Future<String?> restoredUid() async => signedIn;
 
   @override
   Future<String> signIn(String email, String password) async {
@@ -220,6 +226,30 @@ class FakeBackend implements Backend {
   Future<void> addProgram(String ownerUid, Program program) async {
     programs[program.id] = {...programToJson(program), 'ownerUid': ownerUid};
   }
+
+  @override
+  Future<void> updateProgram(Program program) async {
+    programs[program.id] = {...programs[program.id] ?? {}, ...programToJson(program), 'ownerUid': program.ownerUid};
+  }
+
+  /// 활동제공자 활동의 지원자: 활동 id → (지원자 uid → 문서)
+  final programApplicants = <String, Map<String, Map<String, dynamic>>>{};
+
+  @override
+  Future<void> saveProgramApplicant(ProgramApplicant a) async {
+    (programApplicants[a.programId] ??= {})[a.uid] = programApplicantToJson(a);
+  }
+
+  @override
+  Future<void> deleteProgramApplicant(String programId, String uid) async {
+    programApplicants[programId]?.remove(uid);
+  }
+
+  @override
+  Future<List<ProgramApplicant>> loadProgramApplicants(String programId) async => [
+        for (final e in (programApplicants[programId] ?? const <String, Map<String, dynamic>>{}).entries)
+          programApplicantFromJson(programId, e.key, e.value),
+      ];
 
   @override
   Future<List<Opportunity>> loadJobPostings() async =>
@@ -692,6 +722,235 @@ void main() {
     expect(await state.restoreSession(), isTrue);
     expect(state.user.name, '자동');
     expect(await state.restoreSession(), isFalse);
+  });
+
+  // ───────── 포트폴리오 (활동 기록 화면) · 공개 설정
+  ActivityRecord rec(String id, {int step = 1, String title = '기록', String? activityId}) => ActivityRecord(
+        id: id,
+        step: step,
+        title: title,
+        date: '2026-12-06',
+        raw: '원문 메모',
+        star: const Star(s: 's', t: 't', a: 'a', r: 'r'),
+        activityId: activityId,
+      );
+
+  test('포트폴리오: 완료한 활동은 기록이 없어도 카드로 남고, 기록을 쓰면 그 카드에 묶인다', () {
+    final state = AppState()..loginAs(UserRole.youth);
+    final me = state.user.id;
+    final o = mockOpportunities.firstWhere((o) => o.step == 3);
+    state.addHomeOpportunity(id: o.id, step: 3);
+    state.toggleHomeActivityDone(step: 3, activityId: o.id);
+    final key = PortfolioItem.activityKey(3, o.id);
+    expect(state.portfolioItem(me, key)?.hasPortfolio, isFalse, reason: '기록을 안 써도 카드가 남음');
+
+    state.saveRecord(rec('rec-x', step: 3, title: '다른 제목', activityId: o.id));
+    expect(state.portfolioItem(me, key)!.records.single.id, 'rec-x');
+    expect(state.portfolioItem(me, PortfolioItem.recordKey('rec-x')), isNull, reason: '활동 카드 안에 묶임');
+
+    // 잘못 완료 → 활동중으로 변경: 카드는 빠지고, 쓴 기록은 기록 카드로 남음
+    state.undoDone(state.portfolioItem(me, key)!.activity!);
+    expect(state.portfolioItem(me, key), isNull);
+    expect(state.isHomeActivityDone(step: 3, activityId: o.id), isFalse);
+    expect(state.portfolioItem(me, PortfolioItem.recordKey('rec-x')), isNotNull);
+
+    // 다시 완료하고 삭제: 기록도 지워지고, 그만둔 활동이 돼서 홈에도 안 나옴
+    state.toggleHomeActivityDone(step: 3, activityId: o.id);
+    state.deletePortfolioItem(state.portfolioItem(me, key)!);
+    expect(state.portfolioItem(me, key), isNull);
+    expect(state.recordById('rec-x'), isNull);
+    expect(state.isActivityStopped(step: 3, activityId: o.id), isTrue);
+  });
+
+  test('포트폴리오: 예전 기록(활동 id 없음)은 같은 STEP·같은 제목의 완료 활동에 묶인다', () {
+    final state = AppState()..loginAs(UserRole.youth);
+    final m = state.missions.firstWhere((m) => m.status != MissionStatus.done);
+    state.updateMission(m.id, (x) => x.copyWith(status: MissionStatus.done));
+    state.saveRecord(rec('old-1', title: m.title));
+    final it = state.portfolioItem(state.user.id, PortfolioItem.activityKey(1, m.id))!;
+    expect(it.records.map((r) => r.id), contains('old-1'));
+  });
+
+  test('공개 설정: 숨긴 기록은 공개 프로필에 안 올라가고, 자기소개서는 켠 것만 (원문 메모는 안 올림)', () async {
+    final server = FakeBackend();
+    final state = AppState()..backend = server;
+    expect(await state.signUp(email: 'pub@p.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '공개')), isNull);
+    final uid = state.user.id;
+    expect(state.isPublic(PortfolioItem.recordKey('x')), isTrue, reason: '포트폴리오는 기본 공개');
+    expect(state.isPublic(PortfolioItem.essayKey('x')), isFalse, reason: '자기소개서는 기본 비공개');
+
+    state.saveRecord(rec('r1', title: '공개 기록'));
+    state.saveRecord(rec('r2', title: '숨길 기록'));
+    state.setPublic(PortfolioItem.recordKey('r2'), false);
+    state.saveEssay(SavedEssay(id: 'e1', createdAt: DateTime(2026, 12, 1), question: '문항', limit: 500, title: '[제목]', body: '본문'));
+    await settle();
+    var p = publicProfileFromJson(uid, server.publicProfiles[uid]!);
+    expect(p.publicRecords.map((r) => r.id).toSet(), {'r1'});
+    expect(p.publicRecords.single.raw, isEmpty);
+    expect(p.publicEssays, isEmpty);
+
+    state.setPublic(PortfolioItem.essayKey('e1'), true);
+    await settle();
+    p = publicProfileFromJson(uid, server.publicProfiles[uid]!);
+    expect(p.publicEssays.single.id, 'e1');
+    expect(p.publicEssays.single.body, '본문');
+  });
+
+  test('활동제공자 STEP 4 공고는 크롤링한 공고(JobPostings)와 같은 모양으로 저장 · 표시', () {
+    const p = Program(
+      id: 'pg-j', step: 4, kind: OpportunityKind.job, title: '2027 신입 백엔드 채용', org: '한걸음회사', region: '구미',
+      capacity: '2명', deadline: '2099-12-31', startDate: '', endDate: '', target: '', desc: '서버 개발', link: '',
+      job: '백엔드 개발', employment: '정규직', career: '신입', education: '대졸 이상', minGpa: 3.0,
+      englishExam: 'TOEIC', englishScore: '700', certificates: ['정보처리기사'], skills: ['Java', 'Spring'],
+      experiences: ['웹 서비스 개발 프로젝트 경험'], portfolio: true,
+    );
+    final j = programToJson(p);
+    expect(j['job'], '백엔드 개발');
+    expect(j['company'], '한걸음회사');
+    expect(asMap(j['requirements'])['skills'], ['Java', 'Spring']);
+    expect(asMap(asMap(j['requirements'])['english'])['score'], '700');
+
+    final back = programFromJson('pg-j', j);
+    expect(back.requirementLines, p.requirementLines);
+    expect(back.requirementLines, contains('기술: Java, Spring'));
+    expect(back.requirementLines, contains('어학: TOEIC 700 이상'));
+
+    final o = opportunityOfProgram(back);
+    expect(o.field, '백엔드 개발');
+    expect(o.employment, '정규직');
+    expect(o.career, '신입');
+    expect(o.requirements, contains('관련 경험: 웹 서비스 개발 프로젝트 경험'));
+
+    final d = ProgramDetail.fromRegistered(back);
+    expect(d.provisionMethod, '정규직');
+    expect(d.subCategory, '백엔드 개발');
+    expect(d.extraEligibility, contains('학력: 대졸 이상'));
+  });
+
+  test('날짜는 숫자만 쳐도 YYYY-MM-DD 로', () {
+    expect(normalizeDate('20261231'), '2026-12-31');
+    expect(normalizeDate('2026-12-31'), '2026-12-31');
+    expect(normalizeDate('2026.1.5'), isNull, reason: '자리수가 모자람');
+    expect(normalizeDate('20260230'), isNull, reason: '없는 날짜');
+    const f = DateDigitsFormatter();
+    TextEditingValue type(String old, String text) =>
+        f.formatEditUpdate(TextEditingValue(text: old), TextEditingValue(text: text));
+    expect(type('', '202612').text, '2026-12');
+    expect(type('2026-12', '2026-123').text, '2026-12-3');
+    expect(type('2026-12', '2026-1').text, '2026-1', reason: '숫자 지우기');
+    expect(type('2026-12-3', '2026-12').text, '2026-12');
+    expect(type('2026-12', '2026-12-').text, '2026-12');
+  });
+
+  test('미리보기 활동제공자는 시연용 활동·참가자가 들어 있고, 로그아웃하면 빠진다', () {
+    final state = AppState()..loginAs(UserRole.institution);
+    expect(state.myPrograms.map((p) => p.id), containsAll(['pg-sample-job', 'pg-sample-camp']));
+    final job = state.programApplicantsOf('pg-sample-job');
+    expect(job, hasLength(12));
+    expect(job.where((a) => a.essay != null), isNotEmpty, reason: '지원 완료한 사람은 제출한 자소서');
+    expect(findOpportunity('pg-sample-job')?.requirements, contains('기술: SQL, Python, Excel'));
+    state.logout();
+    expect(state.myPrograms, isEmpty);
+    expect(findOpportunity('pg-sample-job'), isNull);
+  });
+
+  test('활동제공자: 로그인하면 일반 화면, 전환 버튼으로 활동제공자 화면', () {
+    final state = AppState()..loginAs(UserRole.institution);
+    expect(state.isProvider, isTrue);
+    expect(state.isInstitution, isFalse, reason: '처음엔 일반 사용자 화면');
+    state.setProviderMode(true);
+    expect(state.isInstitution, isTrue);
+    state.logout();
+    expect(state.providerMode, isFalse);
+    final youth = AppState()..loginAs(UserRole.youth);
+    youth.setProviderMode(true);
+    expect(youth.isInstitution, isFalse, reason: '일반 계정은 전환 안 됨');
+  });
+
+  test('STEP 4 활동 완료 = 지원 완료: 제출한 자기소개서 · 단계가 지원현황과 AI 재료에 남는다', () {
+    final state = AppState()..loginAs(UserRole.youth);
+    state.saveEssay(SavedEssay(
+      id: 'essay-o7',
+      createdAt: DateTime(2026, 12, 1),
+      company: '청년재단',
+      job: '데이터 모니터링',
+      companyType: '중소기업',
+      question: '지원 동기',
+      questionKey: '지원 동기',
+      limit: 500,
+      title: '',
+      body: '정리하는 일을 좋아해요',
+      opportunityId: 'o7',
+    ));
+    state.addHomeOpportunity(id: 'o7', step: 4);
+    state.completeJobApplication('o7', essayId: 'essay-o7');
+    expect(state.isHomeActivityDone(step: 4, activityId: 'o7'), isTrue);
+    expect(state.isApplied('o7'), isTrue);
+    expect(state.submittedEssayId('o7'), 'essay-o7');
+    expect(state.applicationSummary.join('\n'), allOf(contains('청년재단'), contains('지원 완료 · 자소서 제출')));
+
+    state.setApplyStage('o7', ApplyStage.interview);
+    expect(state.readinessNeedsUpdate, isTrue, reason: '지원 단계도 AI 재료');
+    expect(state.applicationSummary.join('\n'), contains('면접'));
+    state.setSubmittedEssay('o7', null);
+    expect(state.submittedEssayId('o7'), isNull);
+  });
+
+  test('활동제공자가 등록한 활동은 STEP 목록에 보이고, 지원자와 제출한 자기소개서를 볼 수 있다', () async {
+    final server = FakeBackend();
+    final provider = AppState()..backend = server;
+    expect(await provider.signUp(email: 'p@p.com', password: '123456', role: UserRole.institution, fill: (u) => u.copyWith(name: '한걸음회사')), isNull);
+    addTearDown(() => mockOpportunities.removeWhere((o) => o.id == 'pg-1'));
+    provider.addProgram(Program(
+      id: 'pg-1', step: 4, kind: OpportunityKind.job, title: '주니어 데이터 분석가', org: '한걸음회사', region: '서울',
+      capacity: '1', deadline: '2099-12-31', startDate: '', endDate: '', target: '신입', desc: '데이터 정리', link: '',
+      ownerUid: provider.user.id,
+    ));
+    await settle();
+    expect(provider.myPrograms.map((p) => p.id), ['pg-1']);
+    // 수정: 서버 문서와 STEP 4 카드가 같이 바뀜
+    provider.updateProgram(programFromJson('pg-1', {
+      ...server.programs['pg-1']!,
+      'title': '주니어 데이터 분석가 (수정)',
+      'job': '데이터 분석',
+    }));
+    await settle();
+    expect(server.programs['pg-1']!['title'], '주니어 데이터 분석가 (수정)');
+    expect(server.programs['pg-1']!['ownerUid'], provider.user.id);
+    expect(findOpportunity('pg-1')?.title, '주니어 데이터 분석가 (수정)');
+    expect(findOpportunity('pg-1')?.field, '데이터 분석');
+    provider.logout();
+    expect(mockOpportunities.where((o) => o.id == 'pg-1'), isEmpty, reason: '로그아웃하면 빠짐');
+
+    final youth = AppState()..backend = server;
+    expect(await youth.signUp(email: 'y@y.com', password: '123456', role: UserRole.youth, fill: (u) => u.copyWith(name: '지원자', gender: 'female', age: 25, address: '경상북도 구미시')), isNull);
+    expect(mockOpportunities.where((o) => o.id == 'pg-1'), hasLength(1), reason: '다른 사람에게도 한 번만 보임');
+    youth.saveEssay(SavedEssay(
+      id: 'essay-pg', createdAt: DateTime(2026, 12, 2), company: '한걸음회사', job: '주니어 데이터 분석가',
+      companyType: '중소기업', question: '지원 동기', questionKey: '지원 동기', limit: 500, title: '', body: '데이터가 좋아요',
+      opportunityId: 'pg-1',
+    ));
+    youth.toggleScrap('pg-1');
+    await settle();
+    expect(server.programApplicants['pg-1']![youth.user.id]!['status'], 'scrapped', reason: '스크랩만 해도 현황분석에');
+    youth.addHomeOpportunity(id: 'pg-1', step: 4);
+    await settle();
+    expect(server.programApplicants['pg-1']?.keys, [youth.user.id]);
+    expect(server.programApplicants['pg-1']![youth.user.id]!['status'], 'added');
+    youth.completeJobApplication('pg-1', essayId: 'essay-pg');
+    await settle();
+    expect(server.programApplicants['pg-1']![youth.user.id]!['status'], 'done');
+    final youthId = youth.user.id;
+    youth.logout();
+
+    expect(await provider.signIn('p@p.com', '123456'), isNull);
+    await provider.loadProgramApplicants('pg-1');
+    final a = provider.programApplicantsOf('pg-1').single;
+    expect(a.name, '지원자');
+    expect(a.status, ProgramApplicantStatus.done);
+    expect(a.essay?.body, '데이터가 좋아요');
+    expect((a.genderLabel, a.ageGroup, a.region), ('여', '20-30대', '경상북도 구미시'), reason: '지원현황 통계·분류용');
+    expect(provider.memberById(youthId)?.name, '지원자', reason: '지원자 공개 프로필도 받아 둠');
   });
 }
 

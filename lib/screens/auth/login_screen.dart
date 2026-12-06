@@ -130,12 +130,23 @@ class _LoginScreenState extends State<LoginScreen> {
             Text('한걸음', style: AppText.h1.copyWith(fontSize: 24)),
             Text('지금 할 수 있는 다음 한 걸음', style: AppText.body.copyWith(color: AppColors.muted)),
             const SizedBox(height: 40),
-            LabeledField(controller: _email, hint: '이메일', keyboardType: TextInputType.emailAddress),
+            // 이메일에서 엔터 → 비밀번호 칸, 비밀번호에서 엔터 → 로그인
+            LabeledField(
+              controller: _email,
+              hint: '이메일',
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+            ),
             const SizedBox(height: 10),
             LabeledField(
               controller: _pw,
               hint: '비밀번호',
               obscure: !_showPw,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (!_busy) _login();
+              },
               suffix: IconButton(
                 tooltip: '비밀번호 보기',
                 icon: Icon(_showPw ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18, color: AppColors.subtle),
@@ -196,7 +207,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 8),
             AppButton(
-              label: '활동기관 → 홈',
+              label: '활동제공자 → 홈',
               small: true,
               variant: ButtonVariant.ghost,
               onPressed: () => _enter(UserRole.institution, diagnosed: true),

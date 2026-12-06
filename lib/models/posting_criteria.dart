@@ -73,6 +73,8 @@ class PostingCriteria {
     this.certificates = const [],
     this.careers = const [],
     this.postingIds = const [],
+    this.experiences = const [],
+    this.experienceRates = const {},
   });
 
   final String key;
@@ -118,6 +120,17 @@ class PostingCriteria {
   final List<String> careers;
   final List<String> postingIds;
 
+  /// 공고가 원하는 관련 경험 구절 (예: 'Python 을 활용한 데이터 분석 경험', '관련 직무 인턴 경험'). 최대 8개
+  final List<String> experiences;
+
+  /// 경험 종류별로 언급한 공고 비율 (예: {'인턴': 0.6, '프로젝트': 0.4}). 많이 나온 순
+  final Map<String, double> experienceRates;
+
+  /// '인턴 60% · 프로젝트 40%' (많이 나온 순)
+  String get experienceRateLabel => [
+        for (final e in experienceRates.entries) '${e.key} ${(e.value * 100).round()}%',
+      ].join(' · ');
+
   /// 근거가 약한지 (공고 1건뿐이거나 본문을 하나도 못 읽음) — 화면에 "참고용"으로 표시
   bool get isThin => postingCount < 2 || detailCount == 0;
 
@@ -151,6 +164,12 @@ class PostingCriteria {
       certificates: strs(j['certificates']),
       careers: strs(j['careers']),
       postingIds: strs(j['postingIds']),
+      experiences: strs(j['experiences']),
+      experienceRates: {
+        if (j['experienceRates'] is Map)
+          for (final e in (j['experienceRates'] as Map).entries)
+            if (e.value is num) '${e.key}': (e.value as num).toDouble(),
+      },
     );
   }
 
@@ -173,6 +192,8 @@ class PostingCriteria {
         'certificates': certificates,
         'careers': careers,
         'postingIds': postingIds,
+        'experiences': experiences,
+        'experienceRates': experienceRates,
       };
 }
 

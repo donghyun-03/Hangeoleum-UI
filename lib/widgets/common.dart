@@ -137,9 +137,18 @@ class TagBadge extends StatelessWidget {
 
 /// 선택형 칩 (관심 분야, 필터, 정렬 등). dark=true 면 선택 시 검정 (AI 대화 답변)
 class SelectChip extends StatelessWidget {
-  const SelectChip({super.key, required this.label, required this.selected, required this.onTap, this.dark = false});
+  const SelectChip({super.key, required this.label, required this.selected, required this.onTap, this.dark = false, this.count});
 
   final String label;
+
+  /// 있으면 이름 오른쪽에 세로줄로 나눠서 개수를 보여줘요 ('STEP 1 | 3')
+  final int? count;
+
+  TextStyle get _style => TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: selected ? (dark ? AppColors.paper : AppColors.greenDark) : AppColors.muted,
+      );
   final bool selected;
   final VoidCallback onTap;
   final bool dark;
@@ -155,14 +164,21 @@ class SelectChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: selected ? (dark ? AppColors.paper : AppColors.greenDark) : AppColors.muted,
-            ),
-          ),
+          child: count == null
+              ? Text(label, style: _style)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label, style: _style),
+                    Container(
+                      width: 1,
+                      height: 11,
+                      margin: const EdgeInsets.symmetric(horizontal: 7),
+                      color: selected ? (dark ? AppColors.paper : AppColors.green) : AppColors.line,
+                    ),
+                    Text('$count', style: _style.copyWith(fontWeight: FontWeight.w700)),
+                  ],
+                ),
         ),
       ),
     );
@@ -251,7 +267,13 @@ class LabeledField extends StatelessWidget {
     this.suffix,
     this.inputFormatters,
     this.errorText,
+    this.onSubmitted,
+    this.textInputAction,
   });
+
+  /// 엔터(키보드 '완료')를 누르면 (예: 로그인)
+  final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
 
   final String? label;
   final String? hint;
@@ -281,6 +303,8 @@ class LabeledField extends StatelessWidget {
       maxLength: maxLength,
       obscureText: obscure,
       inputFormatters: inputFormatters,
+      onFieldSubmitted: onSubmitted,
+      textInputAction: textInputAction,
       style: const TextStyle(fontSize: 14),
       decoration: InputDecoration(hintText: hint, suffixIcon: suffix, counterText: '', errorText: errorText),
     );
@@ -516,4 +540,39 @@ class ErrorText extends StatelessWidget {
       child: Text(text!, style: const TextStyle(fontSize: 12.5, color: AppColors.red)),
     );
   }
+}
+
+/// 날짜 입력: 숫자만 쳐도 '2026-12-31' 모양으로 '-' 를 넣어 줘요 ('-' 를 같이 쳐도 돼요)
+class DateDigitsFormatter extends TextInputFormatter {
+  const DateDigitsFormatter();
+
+  static String format(String digits) {
+    final d = digits.length > 8 ? digits.substring(0, 8) : digits;
+    final b = StringBuffer(d.substring(0, d.length < 4 ? d.length : 4));
+    if (d.length > 4) b.write('-${d.substring(4, d.length < 6 ? d.length : 6)}');
+    if (d.length > 6) b.write('-${d.substring(6)}');
+    return b.toString();
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final oldDigits = oldValue.text.replaceAll(RegExp(r'\D'), '');
+    // '-' 만 지웠으면 그 앞 숫자를 지워요 (안 그러면 '-' 가 다시 생겨서 안 지워져요)
+    if (newValue.text.length < oldValue.text.length && digits == oldDigits && digits.isNotEmpty) {
+      digits = digits.substring(0, digits.length - 1);
+    }
+    final text = format(digits);
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+}
+
+/// '20261231' · '2026-12-31' · '2026.12.31' → '2026-12-31'. 날짜가 아니면 null
+String? normalizeDate(String v) {
+  final d = v.replaceAll(RegExp(r'\D'), '');
+  if (d.length != 8) return null;
+  final y = int.parse(d.substring(0, 4)), m = int.parse(d.substring(4, 6)), day = int.parse(d.substring(6));
+  final dt = DateTime(y, m, day);
+  if (dt.year != y || dt.month != m || dt.day != day) return null; // 2월 30일 같은 날짜
+  return DateDigitsFormatter.format(d);
 }

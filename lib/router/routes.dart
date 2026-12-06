@@ -92,7 +92,7 @@ Route<dynamic> onGenerateRoute(RouteSettings settings) {
     Routes.main => const MainShell(),
     Routes.recordList => const RecordListScreen(),
     Routes.recordWrite => args is RecordWriteArgs
-        ? RecordWriteScreen(missionId: args.missionId, initialTitle: args.title, step: args.step)
+        ? RecordWriteScreen(missionId: args.missionId, initialTitle: args.title, step: args.step, activityId: args.activityId)
         : RecordWriteScreen(missionId: args as String?),
     Routes.recordResult => RecordResultScreen(draft: args as ActivityRecord),
     Routes.missionDetail => MissionDetailScreen(missionId: args as String),
@@ -126,13 +126,14 @@ class AppNav {
   static Future<void> toMissionDetail(BuildContext context, String missionId) =>
       Navigator.pushNamed(context, Routes.missionDetail, arguments: missionId);
 
-  static Future<void> toRecordWrite(BuildContext context, {String? missionId, String? title, int? step}) =>
+  /// [activityId] 를 주면 그 활동의 포트폴리오로 묶여요 (포트폴리오 탭의 활동 카드 안에 보임)
+  static Future<void> toRecordWrite(BuildContext context, {String? missionId, String? title, int? step, String? activityId}) =>
       Navigator.pushNamed(
         context,
         Routes.recordWrite,
-        arguments: title == null && step == null
+        arguments: title == null && step == null && activityId == null
             ? missionId
-            : RecordWriteArgs(missionId: missionId, title: title, step: step),
+            : RecordWriteArgs(missionId: missionId, title: title, step: step, activityId: activityId),
       );
 
   /// 내 정보. [focus] 를 주면 그 칸(성적·어학·자격증)으로 내려가서 바로 입력을 시작해요.

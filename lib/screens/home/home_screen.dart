@@ -11,6 +11,9 @@ import '../../data/mock_data.dart';
 import '../../models/models.dart';
 import '../../models/team_models.dart';
 import '../../router/routes.dart';
+import '../application/submit_essay_screen.dart';
+import '../institution/program_applicants_screen.dart';
+import '../institution/program_register_screen.dart';
 import '../profile/profile_screen.dart' show ProfileFocus;
 import '../record/record_write_screen.dart';
 import '../../state/app_state.dart';
@@ -55,6 +58,25 @@ class HomeScreen extends StatelessWidget {
             const Text('한걸음'),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('home-notifications'),
+            tooltip: '알림',
+            icon: const Icon(Icons.notifications_none),
+            onPressed: () => Navigator.pushNamed(context, Routes.notifications),
+          ),
+          // 활동제공자 계정만: 일반 화면 ↔ 활동제공자 화면
+          if (state.isProvider)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton.icon(
+                key: const ValueKey('provider-switch'),
+                onPressed: () => state.setProviderMode(!state.providerMode),
+                icon: Icon(state.providerMode ? Icons.person_outline : Icons.storefront_outlined, size: 18),
+                label: Text(state.providerMode ? '일반 화면' : '활동제공자'),
+              ),
+            ),
+        ],
       ),
       body: ListView(
         controller: scrollController,
@@ -365,6 +387,11 @@ class _ActivityRow extends StatelessWidget {
   /// (완료 취소일 때는 묻지 않아요)
   Future<void> _toggleDone(BuildContext context) async {
     final wasDone = activity.done;
+    // 채용 공고(STEP 4) 완료 = 지원 완료: 어떤 자기소개서를 냈는지 고르는 화면 → 취업 지원현황
+    if (!wasDone && activity.step == 4) {
+      await completeJobActivity(context, activity.id);
+      return;
+    }
     activity.onToggleDone();
     if (wasDone) return;
 
@@ -399,6 +426,7 @@ class _ActivityRow extends StatelessWidget {
         missionId: activity.step == 1 ? activity.id : null,
         title: activity.title,
         step: activity.step,
+        activityId: activity.id,
       ),
     );
   }
@@ -1143,12 +1171,21 @@ class _GaugeBar extends StatelessWidget {
   }
 }
 
-class _InstitutionHome extends StatelessWidget {
+/// 활동제공자 화면 (홈 오른쪽 위 전환 버튼): 내가 등록한 활동(STEP 별로 나눠 보기) · 활동 추가하기 · 지원현황
+class _InstitutionHome extends StatefulWidget {
   const _InstitutionHome();
 
   @override
+  State<_InstitutionHome> createState() => _InstitutionHomeState();
+}
+
+class _InstitutionHomeState extends State<_InstitutionHome> {
+  int? _step; // null = 전체
+
+  @override
   Widget build(BuildContext context) {
-    final programs = context.watch<AppState>().programs;
+    final mine = context.watch<AppState>().myPrograms;
+    final programs = _step == null ? mine : mine.where((p) => p.step == _step).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1157,48 +1194,100 @@ class _InstitutionHome extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('활동기관', style: AppText.caption),
+              Text('활동제공자', style: AppText.caption),
               const SizedBox(height: 4),
-              Text(
-                '등록한 프로그램 ${programs.length}개',
-                style: AppText.h2.copyWith(fontSize: 17),
-              ),
+              Text('등록한 활동 ${mine.length}개', style: AppText.h2.copyWith(fontSize: 17)),
+              const SizedBox(height: 2),
+              Text('등록하면 STEP 3·4 목록에 바로 보이고, 앱에서 지원한 사람의 프로필을 볼 수 있어요.', style: AppText.caption),
               const SizedBox(height: 10),
               AppButton(
-                label: '프로그램 등록',
+                key: const ValueKey('provider-add'),
+                label: '활동 추가하기',
                 icon: Icons.add,
                 small: true,
                 expand: false,
-                onPressed: () {
-                  Navigator.pushNamed(context, Routes.programRegister);
-                },
+                onPressed: () => Navigator.pushNamed(context, Routes.programRegister),
               ),
             ],
           ),
         ),
+        if (mine.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          // 스크랩처럼 STEP 별로 나눠 보기
+          ChipWrap(children: [
+            SelectChip(
+              key: const ValueKey('provider-step-all'),
+              label: '전체',
+              count: mine.length,
+              selected: _step == null,
+              onTap: () => setState(() => _step = null),
+            ),
+            for (final step in const [3, 4])
+              SelectChip(
+                key: ValueKey('provider-step-$step'),
+                label: 'STEP $step',
+                count: mine.where((p) => p.step == step).length,
+                selected: _step == step,
+                onTap: () => setState(() => _step = step),
+              ),
+          ]),
+          const SizedBox(height: 10),
+        ],
+        if (programs.isEmpty)
+          EmptyState(
+            icon: Icons.event_note_outlined,
+            title: mine.isEmpty ? '아직 등록한 활동이 없어요' : 'STEP $_step 에 등록한 활동이 없어요',
+            desc: mine.isEmpty ? 'STEP 3 교육·공모전이나 STEP 4 채용 공고를 올려 보세요.' : null,
+          ),
         for (final program in programs)
           AppCard(
+            key: ValueKey('provider-program-${program.id}'),
             onTap: () => AppNav.toProgramDetail(context, program.id),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TagBadge(
-                  'STEP ${program.step} · ${kindLabel[program.kind]}',
-                  tone: BadgeTone.gray,
-                ),
+                TagBadge('STEP ${program.step} · ${kindLabel[program.kind]}', tone: BadgeTone.gray),
                 const SizedBox(height: 6),
                 Text(program.title, style: AppText.bodyBold),
                 Text(
                   [
+                    if (program.org.isNotEmpty) program.org,
                     if (program.region.isNotEmpty) program.region,
                     '마감 ${program.deadline}',
                   ].join(' · '),
                   style: AppText.caption,
                 ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  AppButton(
+                    key: ValueKey('provider-applicants-${program.id}'),
+                    label: '현황분석',
+                    icon: Icons.insights_outlined,
+                    small: true,
+                    expand: false,
+                    variant: ButtonVariant.outline,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => ProgramApplicantsScreen(programId: program.id)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AppButton(
+                    key: ValueKey('provider-edit-${program.id}'),
+                    label: '수정',
+                    icon: Icons.edit_outlined,
+                    small: true,
+                    expand: false,
+                    variant: ButtonVariant.ghost,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => ProgramRegisterScreen(editing: program)),
+                    ),
+                  ),
+                ]),
               ],
             ),
           ),
-        const TodoBox('기관 홈: 신청자 수, 검수 상태 등 정해지면 추가'),
       ],
     );
   }

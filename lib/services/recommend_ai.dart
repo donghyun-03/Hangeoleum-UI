@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import '../data/mock_data.dart';
 import '../models/diagnosis_profile.dart';
 import '../models/models.dart';
 import 'llm_client.dart';
@@ -16,7 +17,11 @@ class RecommendInput {
     required this.candidates,
     this.likes = const [],
     this.region = '',
+    this.applications = const [],
   });
+
+  /// 취업 지원현황 (회사 · 공고 · 진행 단계)
+  final List<String> applications;
 
   final ReadinessResult readiness;
   final DiagnosisProfile diagnosis;
@@ -33,6 +38,7 @@ class RecommendInput {
         'd': diagnosis.answers,
         'c': [for (final c in candidates) c.id],
         'k': likes,
+        'ap': applications,
       });
 }
 
@@ -74,6 +80,7 @@ reason: 왜 이 사람에게 지금 이게 좋은지 30자 이내 한 문장, "~
 - 기준: ${r.target.label}
 - 끌리는 것: ${i.likes.isEmpty ? '없음' : i.likes.join(', ')}
 - 사는 지역: ${i.region.isEmpty ? '미입력' : i.region}
+- 취업 지원현황: ${i.applications.isEmpty ? '없음' : i.applications.join(' / ')} (이미 지원한 공고는 다시 고르지 말고, 서류·면접 단계면 그 직무 준비를 돕는 활동을 앞에 둬)
 
 [후보 ${list.length}개]
 ${list.join('\n')}
@@ -83,8 +90,20 @@ JSON 으로 답해: {"picks":[{"id":"","reason":""}]}''';
 
   static List<String> candidateLines(List<HomeRecommendation> candidates) => [
         for (final c in candidates)
-          '- id=${c.id} | ${_typeLabel(c)} | ${c.title} | ${c.detail}${c.place == null ? '' : ' | [지역] ${c.place}'}',
+          '- id=${c.id} | ${_typeLabel(c)} | ${c.title} | ${c.detail}${c.place == null ? '' : ' | [지역] ${c.place}'}'
+              '${_requirementHint(c)}',
       ];
+
+  /// 채용 공고 후보: 공고에서 뽑은 요건 앞쪽 2줄 (관련 경험·기술 등). 다른 후보는 빈 문자열
+  static String _requirementHint(HomeRecommendation c) {
+    if (c.step != 4) return '';
+    final req = findOpportunity(c.targetId)?.requirements ?? const <String>[];
+    final useful = [
+      ...req.where((r) => r.startsWith('관련 경험')),
+      ...req.where((r) => r.startsWith('기술') || r.startsWith('자격증')),
+    ].take(2);
+    return useful.isEmpty ? '' : ' | [요건] ${useful.join(' · ')}';
+  }
 
   static String _typeLabel(HomeRecommendation c) => switch (c.type) {
         HomeRecommendationType.mission => '미션',

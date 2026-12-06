@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:hangeoleum/models/models.dart';
 import 'package:hangeoleum/router/main_tabs.dart';
 import 'package:hangeoleum/screens/record/essay_screen.dart';
+import 'package:hangeoleum/screens/record/saved_essays_screen.dart';
 import 'package:hangeoleum/services/essay_service.dart';
 import 'package:hangeoleum/services/llm_client.dart';
 import 'package:hangeoleum/state/app_state.dart';
@@ -165,7 +166,10 @@ void main() {
       [records[1].id, records[0].id],
     );
 
-    await t.tap(find.byTooltip('저장한 자기소개서'));
+    // (자소서 쓰는 화면 위 '저장한 자기소개서' 버튼은 뺐어요. 활동 기록 → 자기소개서 탭에서 봐요)
+    Navigator.of(t.element(find.byType(EssayScreen))).push(
+      MaterialPageRoute<void>(builder: (_) => const SavedEssaysScreen()),
+    );
     await t.pumpAndSettle();
     expect(find.text('한국전력공사 · 서비스 기획'), findsOneWidget);
     await _tapText(t, '답을 넣은 글입니다.');

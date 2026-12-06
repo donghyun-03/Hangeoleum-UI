@@ -19,8 +19,11 @@ import '../data/json_codec.dart';
 import '../data/byok_store.dart';
 import '../data/local_prefs.dart';
 import '../data/mock_data.dart';
+import '../data/provider_sample_data.dart';
 import '../models/models.dart';
 import '../models/diagnosis_profile.dart';
+import '../models/portfolio.dart';
+import '../models/program_applicant.dart';
 import '../models/posting_criteria.dart';
 import '../models/saved_essay.dart';
 import '../models/team_models.dart';
@@ -38,7 +41,22 @@ class AppState extends ChangeNotifier {
   // ───────────────────────── 사용자 / 인증
   AppUser _user = mockUser;
   AppUser get user => _user;
-  bool get isInstitution => _user.role == UserRole.institution;
+  /// 활동제공자(기업 관계자·기관) 계정인지. 로그인하면 일반 사용자 화면으로 들어가고, 홈 오른쪽 위에서 활동제공자 화면으로 바꿔요.
+  bool get isProvider => _user.role == UserRole.institution;
+
+  /// 지금 활동제공자 화면인지 (활동 추가 · 지원자 보기)
+  bool _providerMode = false;
+  bool get providerMode => _providerMode;
+
+  /// 활동제공자 화면을 보고 있는지. (예전에는 기관 계정이면 항상 true 였어요)
+  /// 일반 화면일 때는 활동제공자도 일반 사용자처럼 진단·준비도·기록을 써요.
+  bool get isInstitution => isProvider && _providerMode;
+
+  void setProviderMode(bool on) {
+    if (!isProvider || _providerMode == on) return;
+    _providerMode = on;
+    notifyListeners();
+  }
 
   void updateUser(AppUser Function(AppUser u) change) {
     final before = _readinessMaterials(_user);
@@ -226,8 +244,9 @@ class AppState extends ChangeNotifier {
       // 설정을 못 읽으면 기본값(true)
     }
     final b = backend;
-    final uid = b?.currentUid;
-    if (b == null || uid == null) return false;
+    if (b == null) return false;
+    final uid = await b.restoredUid(); // 웹은 저장된 로그인을 불러올 때까지 기다려야 해요
+    if (uid == null) return false;
     if (!_autoLogin) {
       // 자동 로그인을 끄고 로그인했던 기기: 남아 있는 로그인을 지우고 로그인 화면에 머뭅니다.
       await b.signOut().catchError((Object e) => debugPrint('[로그아웃 실패] $e'));
@@ -304,6 +323,7 @@ class AppState extends ChangeNotifier {
       _programs
         ..clear()
         ..addAll(programs);
+      _syncProgramOpportunities();
     } catch (e) {
       debugPrint('[프로그램 불러오기 실패] $e');
     }
@@ -383,6 +403,7 @@ class AppState extends ChangeNotifier {
         mockOpportunities
           ..removeWhere((o) => o.step == 4)
           ..addAll(postings);
+        _syncProgramOpportunities();
       }
       _jobPostingCount = postings.length;
     } catch (e) {
@@ -452,6 +473,7 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('[온통청년 정책 불러오기 실패] $e');
     }
+    _syncProgramOpportunities(); // 위에서 STEP 3 목록을 바꿨으면 활동제공자 활동을 다시 넣어요
     if (notify) notifyListeners();
   }
 
@@ -530,6 +552,9 @@ class AppState extends ChangeNotifier {
     _recPicks = null;
     _recsStale = false;
     _recsFailed = false;
+    _visibility.clear();
+    _providerMode = false;
+    _programApplicants.clear();
     _stageAskSnoozedAt = null;
     _aiReport = null;
     _aiReportSignature = null;
@@ -578,6 +603,7 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(mockTeamPosts);
     _programs.clear();
+    _syncProgramOpportunities();
   }
 
   HomeProgress _homeSnapshot() => HomeProgress(
@@ -712,12 +738,14 @@ class AppState extends ChangeNotifier {
   void loginAs(UserRole role, {bool diagnosed = true}) {
     _saveLocalAccount();
     _localEmail = null;
+    _providerMode = false; // 활동제공자도 처음엔 일반 화면
     _user = _user.copyWith(
       role: role,
       diagnosed: diagnosed,
       name: role == UserRole.institution ? '서울청년센터' : mockUser.name,
     );
     _loadProfile();
+    _seedProviderSamples(role == UserRole.institution);
     // 시연용: 진단을 마친 계정인데 저장된 진단이 없으면 샘플 진단 답을 넣어 둡니다.
     if (diagnosed && _diagnosis.isEmpty && role == UserRole.youth) {
       _diagnosis = mockDiagnosis;
@@ -728,6 +756,7 @@ class AppState extends ChangeNotifier {
   }
 
   void logout() {
+    _seedProviderSamples(false);
     _saveProfile();
     _saveLocalAccount();
     _localEmail = null;
@@ -757,6 +786,9 @@ class AppState extends ChangeNotifier {
     _recPicks = null;
     _recsStale = false;
     _recsFailed = false;
+    _visibility.clear();
+    _providerMode = false;
+    _programApplicants.clear();
     _aiReport = null;
     _aiReportSignature = null;
     _failedReportSignature = null;
@@ -780,6 +812,9 @@ class AppState extends ChangeNotifier {
         _missions[i].status != MissionStatus.done) {
       final j = _missionDoneLog.lastIndexWhere((e) => e.id == id);
       if (j >= 0) _missionDoneLog.removeAt(j);
+    }
+    if ((before.status == MissionStatus.done) != (_missions[i].status == MissionStatus.done)) {
+      _pushPublicProfile(); // 완료한 미션이 바뀌면 공개 프로필도
     }
     _pushHome();
     notifyListeners();
@@ -845,6 +880,7 @@ class AppState extends ChangeNotifier {
 
     if (stoppedIds.add(activityId)) {
       _pushHome();
+      if (step >= 3) _syncProgramApplicant(activityId);
       notifyListeners();
     }
   }
@@ -928,12 +964,114 @@ class AppState extends ChangeNotifier {
       _essays.add(e);
     }
     _push((b, uid) => b.saveEssay(uid, e));
+    _pushPublicProfile();
     notifyListeners();
   }
 
   void deleteEssay(String id) {
     _essays.removeWhere((e) => e.id == id);
     _push((b, uid) => b.deleteEssay(uid, id));
+    if (_visibility.remove(PortfolioItem.essayKey(id)) != null) _saveProfile();
+    _pushPublicProfile();
+    notifyListeners();
+  }
+
+  // ───────────────────────── 포트폴리오 (활동 기록 화면) · 공개 설정
+  // 포트폴리오 탭 = 완료한 활동 카드 (+ 그 활동을 끝내고 쓴 기록) + 활동 없이 쓴 기록 카드
+  // 카드마다 눈 표시로 다른 사람(팀원·활동제공자)에게 보일지 정해요. 공개한 것만 공개 프로필(PublicProfiles)에 올라가요.
+  //  - 목록 카드의 눈: 활동 자체를 숨겨요 (활동 + 그 포트폴리오)
+  //  - 상세 화면의 눈: 포트폴리오 내용(기록)만 숨겨요 (활동 이름은 보여요)
+
+  /// 카드 공개 여부 (키 → 공개). 없으면 기본값: 포트폴리오는 공개, 자기소개서는 비공개
+  final Map<String, bool> _visibility = {};
+
+  bool isPublic(String key) => _visibility[key] ?? !key.startsWith('essay:');
+
+  void setPublic(String key, bool public) {
+    _visibility[key] = public;
+    _saveProfile();
+    _pushPublicProfile();
+    notifyListeners();
+  }
+
+  /// 기록이 어느 완료 활동에 속하는지: activityId 가 같거나, (예전 기록) 같은 STEP 에 제목이 같으면
+  static bool _recordOf(ActivityRecord r, DoneMission a) {
+    if (r.activityId != null) return a.id.isNotEmpty && r.activityId == a.id;
+    return r.step == a.step && r.title.trim() == a.title.trim();
+  }
+
+  /// [memberId] 의 포트폴리오 카드 (최근 것 먼저). 다른 사람이면 공개한 것만 (공개 프로필에 올라온 것)
+  List<PortfolioItem> portfolioOf(String memberId) {
+    final acts = [...doneMissionsOf(memberId)]..sort((a, b) => b.doneAt.compareTo(a.doneAt));
+    final recs = recordsOf(memberId);
+    final used = <String>{};
+    final items = <PortfolioItem>[];
+    for (final a in acts) {
+      final linked = [
+        for (final r in recs)
+          if (!used.contains(r.id) && _recordOf(r, a)) r,
+      ]..sort((x, y) => recordDate(y.date).compareTo(recordDate(x.date)));
+      used.addAll(linked.map((r) => r.id));
+      items.add(PortfolioItem(
+        key: PortfolioItem.activityKey(a.step, a.id.isEmpty ? a.title : a.id),
+        title: a.title,
+        step: a.step,
+        date: a.doneAt,
+        activity: a,
+        records: linked,
+      ));
+    }
+    for (final r in recs) {
+      if (used.contains(r.id)) continue;
+      items.add(PortfolioItem(
+        key: PortfolioItem.recordKey(r.id),
+        title: r.title,
+        step: r.step,
+        date: recordDate(r.date),
+        records: [r],
+      ));
+    }
+    items.sort((a, b) => b.date.compareTo(a.date));
+    return items;
+  }
+
+  /// 포트폴리오 카드 하나 다시 찾기 (상세 화면에서 바뀐 내용을 바로 보이게)
+  PortfolioItem? portfolioItem(String memberId, String key) {
+    for (final it in portfolioOf(memberId)) {
+      if (it.key == key) return it;
+    }
+    return null;
+  }
+
+  /// [memberId] 의 자기소개서. 다른 사람이면 공개한 것만
+  List<SavedEssay> essaysOf(String memberId) {
+    if (memberId == _user.id) return essays;
+    return _publicProfiles[memberId]?.publicEssays ?? const [];
+  }
+
+  /// 포트폴리오 카드 지우기 (오른쪽으로 밀기 · 휴지통)
+  /// - 활동 카드: 활동 완료를 풀고 '그만둔 활동'으로 돌려서 홈에도 다시 안 나오게 + 그 활동의 기록도 같이 지움
+  ///   (STEP 1 미션은 처음 상태로 돌아가요)
+  /// - 기록만 있는 카드: 기록을 지움
+  void deletePortfolioItem(PortfolioItem item) {
+    final a = item.activity;
+    if (a != null && a.id.isNotEmpty) {
+      if (a.step == 1) {
+        updateMission(a.id, (m) => m.copyWith(status: MissionStatus.todo, clearDue: true));
+      } else {
+        if (isHomeActivityDone(step: a.step, activityId: a.id)) {
+          toggleHomeActivityDone(step: a.step, activityId: a.id);
+        }
+        stopActivity(step: a.step, activityId: a.id);
+      }
+    }
+    for (final r in item.records) {
+      removeRecord(r.id);
+    }
+    _visibility.remove(item.key);
+    _visibility.remove(PortfolioItem.contentKey(item.key));
+    _saveProfile();
+    _pushPublicProfile();
     notifyListeners();
   }
 
@@ -990,13 +1128,33 @@ class AppState extends ChangeNotifier {
       _scraps.removeAt(i);
     }
     _pushScrap(opportunityId);
+    _syncProgramApplicant(opportunityId); // 활동제공자 현황분석의 '스크랩'
     notifyListeners();
   }
 
   /// 지원 여부 변경. 지원하면 '지원 완료' 단계부터 시작
   void setApplied(String opportunityId, bool applied) {
     final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
-    if (i < 0) return;
+    if (i < 0) {
+      // 스크랩하지 않은 공고도 상세 화면에서 '지원했어요'를 누를 수 있어요 (스크랩 탭에는 안 보이고 지원현황에만)
+      if (!applied) return;
+      final now = DateTime.now();
+      _scraps.insert(
+        0,
+        Scrap(
+          opportunityId: opportunityId,
+          scrappedAt: now,
+          bookmarked: false,
+          applied: true,
+          appliedAt: now,
+          stage: ApplyStage.applied,
+        ),
+      );
+      _pushScrap(opportunityId);
+      _syncProgramApplicant(opportunityId);
+      notifyListeners();
+      return;
+    }
     final s = _scraps[i];
     if (!applied && !s.bookmarked) {
       // 스크랩을 지운 뒤 지원까지 취소하면 남길 이유가 없음
@@ -1011,8 +1169,45 @@ class AppState extends ChangeNotifier {
           : s.copyWith(applied: false, clearApply: true);
     }
     _pushScrap(opportunityId);
+    _syncProgramApplicant(opportunityId);
     notifyListeners();
   }
+
+  /// 이 공고에 제출한 자기소개서 id (없으면 null)
+  String? submittedEssayId(String opportunityId) {
+    for (final s in _scraps) {
+      if (s.opportunityId == opportunityId) return s.essayId;
+    }
+    return null;
+  }
+
+  /// 제출한 자기소개서 고르기 · 바꾸기 (지원한 공고만). null 이면 '자기소개서 없이 지원'
+  void setSubmittedEssay(String opportunityId, String? essayId) {
+    final i = _scraps.indexWhere((s) => s.opportunityId == opportunityId);
+    if (i < 0) return;
+    _scraps[i] = essayId == null ? _scraps[i].copyWith(clearEssay: true) : _scraps[i].copyWith(essayId: essayId);
+    _pushScrap(opportunityId);
+    _syncProgramApplicant(opportunityId);
+    notifyListeners();
+  }
+
+  /// STEP 4 공고 '활동 완료' = 지원 완료: 완료 체크 + 취업 지원현황에 추가 + 제출한 자기소개서
+  void completeJobApplication(String opportunityId, {String? essayId}) {
+    if (!isHomeActivityDone(step: 4, activityId: opportunityId)) {
+      toggleHomeActivityDone(step: 4, activityId: opportunityId);
+    }
+    if (!isApplied(opportunityId)) setApplied(opportunityId, true);
+    setSubmittedEssay(opportunityId, essayId);
+    _markReadinessStale();
+    _saveProfile();
+  }
+
+  /// 취업 지원 현황 요약 (AI 재료): '네이버 · 백엔드 신입 · 서류 심사 · 자소서 제출'
+  List<String> get applicationSummary => [
+        for (final s in appliedScraps)
+          if (findOpportunity(s.opportunityId) case final o?)
+            '${o.org} · ${o.title} · ${(s.stage ?? ApplyStage.applied).label}${s.essayId != null ? ' · 자소서 제출' : ''}',
+      ].take(10).toList();
 
   /// 지원현황: 진행 단계 변경 (서류 심사 → 면접 → 합격/불합격)
   void setApplyStage(String opportunityId, ApplyStage stage) {
@@ -1024,6 +1219,9 @@ class AppState extends ChangeNotifier {
       stage: stage,
     );
     _pushScrap(opportunityId);
+    _syncProgramApplicant(opportunityId);
+    _markReadinessStale(); // 지원 단계(서류·면접·합격)도 준비도·추천 AI 재료예요
+    _saveProfile();
     notifyListeners();
   }
 
@@ -1065,10 +1263,16 @@ class AppState extends ChangeNotifier {
     if (memberId == _user.id) return records;
     final m = findMember(memberId);
     if (m != null) return mockRecordsOf(m);
+    // 공개로 둔 기록 + 나에게 팀 신청하며 함께 보낸 기록 (같은 기록은 한 번만)
+    final seen = <String>{};
     return [
+      for (final r in _publicProfiles[memberId]?.publicRecords ?? const <ActivityRecord>[])
+        if (seen.add(r.id)) r,
       for (final list in _applicants.values)
         for (final a in list)
-          if (a.applicantId == memberId) ...a.sharedRecords,
+          if (a.applicantId == memberId)
+            for (final r in a.sharedRecords)
+              if (seen.add(r.id)) r,
     ];
   }
 
@@ -1127,16 +1331,35 @@ class AppState extends ChangeNotifier {
   String? _publicSignature;
 
   PublicProfile _myPublicProfile() {
-    final done = _myDoneMissions();
+    final allDone = _myDoneMissions();
+    // 눈 표시로 숨긴 활동 · 기록 · 자기소개서는 빼고 올려요
+    final items = portfolioOf(_user.id);
+    final hiddenActs = {
+      for (final it in items)
+        if (it.activity != null && !isPublic(it.key)) '${it.activity!.step}:${it.activity!.id}',
+    };
+    final done = [
+      for (final d in allDone)
+        if (!hiddenActs.contains('${d.step}:${d.id}')) d,
+    ];
+    final publicRecords = [
+      for (final it in items)
+        if (isPublic(it.key) && isPublic(PortfolioItem.contentKey(it.key))) ...it.records,
+    ].take(40).toList();
     return PublicProfile(
       id: _user.id,
       name: _user.name,
       intro: _user.intro,
       interests: _user.interests,
       step: _user.currentStep,
-      missionsDone: done.length,
+      missionsDone: allDone.length,
       records: _records.length,
       doneMissions: done.length > 20 ? done.sublist(done.length - 20) : done,
+      publicRecords: publicRecords,
+      publicEssays: [
+        for (final e in _essays)
+          if (isPublic(PortfolioItem.essayKey(e.id))) e,
+      ],
     );
   }
 
@@ -1147,7 +1370,8 @@ class AppState extends ChangeNotifier {
     final sig = jsonEncode(
       publicProfileToJson(p)
         ..remove('doneMissions')
-        ..['m'] = [for (final m in p.doneMissions) m.title],
+        // 완료 날짜는 매번 조금씩 달라질 수 있어서 서명에서는 빼요
+        ..['m'] = [for (final m in p.doneMissions) '${m.step}:${m.id}:${m.title}'],
     );
     if (sig == _publicSignature) return;
     _publicSignature = sig;
@@ -1170,6 +1394,24 @@ class AppState extends ChangeNotifier {
               findMember(id) != null ||
               _publicProfiles.containsKey(id),
         );
+    if (ids.isEmpty) return;
+    try {
+      for (final p in await b.loadPublicProfiles(ids.toList())) {
+        _publicProfiles[p.id] = p;
+      }
+    } catch (e) {
+      debugPrint('[공개 프로필 불러오기 실패] $e');
+    }
+  }
+
+  /// 지정한 사람들의 공개 프로필을 받아 둬요 (활동제공자가 지원자 프로필을 볼 때)
+  Future<void> loadPublicProfilesFor(Iterable<String> uids) async {
+    final b = backend;
+    if (b == null || _uid == null) return;
+    final ids = {
+      for (final id in uids)
+        if (id.isNotEmpty && id != _user.id && findMember(id) == null && !_publicProfiles.containsKey(id)) id,
+    };
     if (ids.isEmpty) return;
     try {
       for (final p in await b.loadPublicProfiles(ids.toList())) {
@@ -1404,7 +1646,124 @@ class AppState extends ChangeNotifier {
   void addProgram(Program p) {
     _programs.insert(0, p);
     _push((b, uid) => b.addProgram(uid, p));
+    _syncProgramOpportunities();
     notifyListeners();
+  }
+
+  // ───────────────────────── 활동제공자: 내가 등록한 활동 · 지원자
+  /// 내가 등록한 활동 (활동제공자 화면)
+  List<Program> get myPrograms => [
+        for (final p in _programs)
+          if (p.ownerUid == _user.id) p,
+      ];
+
+  bool isProviderActivity(String id) => _programs.any((p) => p.id == id);
+
+  /// 활동 수정 (내가 등록한 것만). STEP 은 못 바꿔요 (STEP 4 는 공고 칸이 달라서)
+  void updateProgram(Program p) {
+    final i = _programs.indexWhere((x) => x.id == p.id);
+    if (i < 0 || _programs[i].ownerUid != _user.id) return;
+    _programs[i] = p;
+    if (!p.id.startsWith(sampleProgramPrefix)) _push((b, _) => b.updateProgram(p));
+    _syncProgramOpportunities();
+    notifyListeners();
+  }
+
+  /// 미리보기 '활동제공자 → 홈': 시연용 활동 2개 + 참가자를 넣어요 (서버에는 안 올라가요). [on] 이 false 면 빼요.
+  void _seedProviderSamples(bool on) {
+    _programs.removeWhere((p) => p.id.startsWith(sampleProgramPrefix));
+    _programApplicants.removeWhere((id, _) => id.startsWith(sampleProgramPrefix));
+    if (on && _uid == null) {
+      final samples = sampleProviderPrograms(ownerUid: _user.id, org: _user.name);
+      _programs.insertAll(0, samples);
+      for (final p in samples) {
+        _programApplicants[p.id] = sampleProgramApplicants(p);
+      }
+    }
+    _syncProgramOpportunities();
+  }
+
+  /// 활동제공자 활동을 STEP 3·4 목록(mockOpportunities)에 넣어 둔 id
+  final Set<String> _programOppIds = {};
+
+  /// 활동제공자가 등록한 활동도 STEP 3·4 목록·홈 추천·스크랩에 보이게 (검수 없이 바로)
+  void _syncProgramOpportunities() {
+    final old = {..._programOppIds, for (final p in _programs) p.id};
+    mockOpportunities.removeWhere((o) => old.contains(o.id));
+    _programOppIds.clear();
+    final today = DateTime.now();
+    for (final p in _programs) {
+      if (p.step != 3 && p.step != 4) continue;
+      mockOpportunities.add(opportunityOfProgram(p, today: today));
+      _programOppIds.add(p.id);
+    }
+  }
+
+  final Map<String, List<ProgramApplicant>> _programApplicants = {};
+  final Set<String> _applicantsLoadingIds = {};
+
+  /// 내 활동에 앱에서 지원·참여한 사람 (불러온 것)
+  List<ProgramApplicant> programApplicantsOf(String programId) => _programApplicants[programId] ?? const [];
+  bool programApplicantsLoading(String programId) => _applicantsLoadingIds.contains(programId);
+
+  /// 지원자 목록과 그 사람들의 공개 프로필을 받아 와요. 서버 없이 실행하면 아무것도 안 해요.
+  Future<void> loadProgramApplicants(String programId) async {
+    final b = backend;
+    if (b == null || _uid == null || _applicantsLoadingIds.contains(programId)) return;
+    _applicantsLoadingIds.add(programId);
+    notifyListeners();
+    try {
+      final list = await b.loadProgramApplicants(programId);
+      list.sort((a, c) => (c.updatedAt ?? DateTime(2000)).compareTo(a.updatedAt ?? DateTime(2000)));
+      _programApplicants[programId] = list;
+      await loadPublicProfilesFor([for (final a in list) a.uid]);
+    } catch (e) {
+      debugPrint('[지원자 불러오기 실패] $e');
+    } finally {
+      _applicantsLoadingIds.remove(programId);
+      notifyListeners();
+    }
+  }
+
+  /// 활동제공자 활동이면 내 지원·참여 상태를 그 활동의 지원자 목록에 남겨요 (활동제공자가 볼 수 있게)
+  /// 활동 추가 → 지원 → 완료 순으로 바뀌고, 그만두거나 빼면 지워요.
+  void _syncProgramApplicant(String id) {
+    final uid = _uid;
+    if (uid == null || backend == null || !isProviderActivity(id)) return;
+    final step = findOpportunity(id)?.step ?? 3;
+    // 그만둔 활동이면 스크랩만 남았는지 봐요
+    final stopped = isActivityStopped(step: step, activityId: id);
+    final done = !stopped && isHomeActivityDone(step: step, activityId: id);
+    final applied = !stopped && isApplied(id);
+    final added = !stopped && isHomeOpportunityAdded(id);
+    final scrapped = isScrapped(id);
+    if (!(done || applied || added || scrapped)) {
+      _push((b, _) => b.deleteProgramApplicant(id, uid));
+      return;
+    }
+    final essayId = submittedEssayId(id);
+    final a = ProgramApplicant(
+      programId: id,
+      uid: uid,
+      name: _user.name,
+      status: done
+          ? ProgramApplicantStatus.done
+          : applied
+              ? ProgramApplicantStatus.applied
+              : added
+                  ? ProgramApplicantStatus.added
+                  : ProgramApplicantStatus.scrapped,
+      essay: essayId == null ? null : essayById(essayId),
+      updatedAt: DateTime.now(),
+      // 활동제공자 지원현황(통계 · 분류)용: 연락처·성적 같은 건 보내지 않아요
+      gender: _user.gender,
+      age: _user.age,
+      region: _user.address.trim(),
+      job: effectiveDiagnosis.targetJobName ??
+          effectiveDiagnosis.interest ??
+          (_user.interests.isEmpty ? '' : _user.interests.first),
+    );
+    _push((b, _) => b.saveProgramApplicant(a));
   }
 
   // ───────────────────────── 알림
@@ -1458,6 +1817,8 @@ class AppState extends ChangeNotifier {
       _homeDoneAt[key] = DateTime.now();
     }
     _pushHome();
+    _pushPublicProfile();
+    if (step >= 3) _syncProgramApplicant(activityId);
     // 팀 프로젝트·교육·공모전·공고를 완료(또는 완료 취소)하면 준비도를 다시 판단
     _markReadinessStale();
     _saveProfile();
@@ -1481,6 +1842,7 @@ class AppState extends ChangeNotifier {
 
     if (added || cleared) {
       _pushHome();
+      _syncProgramApplicant(id);
       notifyListeners();
     }
   }
@@ -1489,6 +1851,7 @@ class AppState extends ChangeNotifier {
   void removeHomeOpportunity({required String id, required int step}) {
     if (_homeAddedOpportunityIds.remove(id)) {
       _pushHome();
+      _syncProgramApplicant(id);
       notifyListeners();
     }
   }
@@ -1630,6 +1993,7 @@ class AppState extends ChangeNotifier {
         if ((o.step == 3 || o.step == 4) && isHomeActivityDone(step: o.step, activityId: o.id))
           o.org.isEmpty ? o.title : '${o.title} (${o.org})',
     ],
+    applications: applicationSummary,
     likes: _likes,
     needsDirection: needsDirection,
     posting: targetCriteria, // 관심기업 공고를 가져왔으면 공고 기준, 아니면 러프 기준
@@ -1768,6 +2132,7 @@ class AppState extends ChangeNotifier {
     candidates: aiHomeCandidates(this),
     likes: _likes,
     region: _user.address.trim(),
+    applications: applicationSummary,
   );
 
   /// 저장된 AI 추천을 지금 후보와 맞춰 봅니다. 이미 홈에 넣었거나 사라진 후보는 빠져요.
@@ -1972,6 +2337,7 @@ class AppState extends ChangeNotifier {
       readinessPostingKey: _aiPostingKey,
       readinessAt: _readinessAt,
       recPicks: _recPicks,
+      visibility: {..._visibility},
       tutorialClosed: _tutorialClosed,
       tutorialSkipped: {..._tutorialSkipped},
       likes: [..._likes],
@@ -1993,6 +2359,9 @@ class AppState extends ChangeNotifier {
     _likes
       ..clear()
       ..addAll(p.likes);
+    _visibility
+      ..clear()
+      ..addAll(p.visibility);
     final j = p.readinessJson;
     if (j != null) {
       final rule = _readinessInput.ruleResult();

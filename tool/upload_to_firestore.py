@@ -78,6 +78,8 @@ def posting_doc(p, *, source, company, job, field, fetched_at, criteria_key=None
             "skills": ex.get("skills", []),
             "portfolio": bool(ex.get("portfolio")),
             "teamwork": bool(ex.get("teamwork")),
+            "experiences": ex.get("experiences", []),
+            "experienceTypes": ex.get("experienceTypes", []),
         },
         "fetchedAt": fetched_at,
     }
@@ -129,6 +131,8 @@ def build_docs(result):
         "skills": c.get("skills", []),
         "certificates": c.get("certificates", []),
         "careers": c.get("careers", []),
+        "experiences": c.get("experiences", []),
+        "experienceRates": c.get("experienceRates", {}),
         "postingIds": [pid for pid, _ in postings],
     }
     return key, criteria, postings

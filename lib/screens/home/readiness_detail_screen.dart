@@ -151,6 +151,8 @@ class _BasisCard extends StatelessWidget {
             _Bullet('어학: ${p.minEnglish != null ? '토익 환산 ${p.minEnglish}점 이상' : (p.englishPreferred ? '우대만 있음' : '기준 거의 없음')}'),
             if (p.certificates.isNotEmpty) _Bullet('자격증: ${p.certificates.join(', ')}'),
             if (p.skills.isNotEmpty) _Bullet('자주 나온 기술·직무: ${p.skills.take(8).join(', ')}'),
+            if (p.experiences.isNotEmpty) _Bullet('원하는 관련 경험: ${p.experiences.take(4).join(' / ')}'),
+            if (p.experienceRates.isNotEmpty) _Bullet('경험 종류: ${p.experienceRateLabel}'),
             _Bullet('포트폴리오 언급 ${(p.portfolioRate * 100).round()}% · 협업 언급 ${(p.teamworkRate * 100).round()}%'),
             const SizedBox(height: 6),
             GestureDetector(

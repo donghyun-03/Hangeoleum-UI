@@ -73,6 +73,26 @@ _PORTFOLIO = re.compile(r"포트폴리오|portfolio|깃허브|github|작업물|�
 _TEAMWORK = re.compile(r"협업|커뮤니케이션|소통|팀\s*프로젝트|팀워크|동료와|함께\s*(일|성장)")
 _PREFERRED = re.compile(r"우대|가산|플러스|더\s*좋아요|있으면\s*좋")
 
+# 관련 경험 — 공고가 원하는 경험 (자격요건·우대사항에서 '경험'·'경력자'가 들어간 구절)
+# 준비도의 직무 역량·포트폴리오와 활동 추천에서 "이 공고는 어떤 경험을 보나"를 알려 주는 데 써요.
+EXPERIENCE_TYPES = [
+    ("인턴", re.compile(r"인턴")),
+    ("프로젝트", re.compile(r"프로젝트")),
+    ("공모전·수상", re.compile(r"공모전|수상|해커톤|경진\s*대회")),
+    ("대외활동·동아리", re.compile(r"대외\s*활동|동아리|서포터즈|학회")),
+    ("현장·실무", re.compile(r"실무|현장|아르바이트|알바|근무\s*경험|업무\s*경험|관련\s*경력")),
+    ("고객 응대", re.compile(r"고객\s*응대|고객\s*상담|\bCS\b|상담\s*경험|판매\s*경험|서비스\s*경험")),
+    ("연구·실험", re.compile(r"연구|논문|실험")),
+    ("해외·외국어", re.compile(r"해외|어학\s*연수|교환\s*학생|유학")),
+    ("교육 수료", re.compile(r"교육\s*(이수|수료)|수료자|부트\s*캠프|국비")),
+    ("봉사", re.compile(r"봉사")),
+    ("창업", re.compile(r"창업")),
+]
+_EXPERIENCE = re.compile(r"경험|경력자")
+_EXP_YEARS_ONLY = re.compile(r"^(관련\s*)?(경력|경험)\s*\d+\s*년")  # '경력 3년 이상' 같은 연차 조건은 경력 조건으로 따로 봄
+_EXP_TAIL = re.compile(r"(경험|경력자)")
+_EXP_LEAD = re.compile(r"^[\s\d.)\]①-⑩○●◆◇★☆*]+")
+
 
 def _lines(text):
     """본문을 문장/줄 단위로 나눔 (• · ㆍ - 줄바꿈 기준)"""
@@ -182,6 +202,44 @@ def skills_from_text(text):
     return found
 
 
+def _experience_phrases(line):
+    """한 줄 → 경험 구절들. 'SQL, Excel 등 데이터 도구를 다뤄 본 경험이 있으신 분' → ['SQL, Excel 등 데이터 도구를 다뤄 본 경험']
+    쉼표로 나뉜 조건은 따로 보고, 짧은 낱말 나열(SQL, Excel 등)은 뒤 구절에 붙여요. 구절은 40자 이내"""
+    out, carry = [], []
+    for clause in re.split(r"[,，;]", line):
+        clause = clause.strip()
+        if not clause:
+            continue
+        ends = [m.end() for m in _EXP_TAIL.finditer(clause)]
+        if not ends:
+            carry = carry + [clause] if len(clause) <= 12 else []
+            continue
+        head = ", ".join(carry + [clause[: ends[-1]]])
+        carry = []
+        head = _EXP_LEAD.sub("", head).strip(" :-·")
+        if len(head) > 40:
+            head = head[-40:].split(" ", 1)[-1]
+        if len(head) >= 4:
+            out.append(head)
+    return out
+
+
+def experiences_from_text(text):
+    """공고가 원하는 관련 경험 → (구절 목록 최대 6개, 경험 종류 목록). 필수 구절이 우대보다 앞에 와요"""
+    required, preferred, types = [], [], set()
+    for line in _lines(text):
+        if not _EXPERIENCE.search(line) or _EXP_YEARS_ONLY.search(line):
+            continue
+        for name, pat in EXPERIENCE_TYPES:
+            if pat.search(line):
+                types.add(name)
+        bucket = preferred if _PREFERRED.search(line) else required
+        for phrase in _experience_phrases(line):
+            if phrase not in required and phrase not in preferred:
+                bucket.append(phrase)
+    return (required + preferred)[:6], sorted(types)
+
+
 def extract(conditions, sectors, text):
     """공고 한 건 → 추출 결과 (원문은 담지 않음)
 
@@ -195,6 +253,7 @@ def extract(conditions, sectors, text):
     edu = max([e for e in (list_edu, text_edu) if e], key=lambda e: EDU_RANK[e], default=None)
     career = next((c for c in conditions if "경력" in c or "신입" in c), None)
     lines = _lines(text)
+    experiences, experience_types = experiences_from_text(text)
     return {
         "education": edu,
         "career": career,
@@ -204,6 +263,8 @@ def extract(conditions, sectors, text):
         "skills": sorted(set(skills_from_text(text)) | {s for s in sectors if s}),
         "portfolio": bool(_PORTFOLIO.search(text or "")),
         "teamwork": bool(_TEAMWORK.search(text or "")),
+        "experiences": experiences,
+        "experienceTypes": experience_types,
         "detailText": len(text or "") >= 200,  # 본문이 이미지뿐이면 False
         "preferredLines": sum(1 for x in lines if _PREFERRED.search(x)),
     }
@@ -250,4 +311,22 @@ def aggregate(postings):
         "skills": frequent("skills"),
         "certificates": frequent("certificates"),
         "careers": [k for k, _ in Counter(e["career"] for e in ex if e["career"]).most_common()],
+        # 관련 경험: 종류별로 언급한 공고 비율, 구절은 공고마다 앞쪽 것부터 겹치지 않게 최대 8개
+        "experienceRates": {
+            k: round(v / n, 2)
+            for k, v in Counter(t for e in ex for t in set(e.get("experienceTypes", []))).most_common()
+        },
+        "experiences": _merge_phrases([e.get("experiences", []) for e in ex], limit=8),
     }
+
+
+def _merge_phrases(lists, limit=8):
+    """공고마다 앞쪽 구절부터 번갈아 모으기 (한 공고 구절만 몰리지 않게)"""
+    out = []
+    for i in range(max((len(x) for x in lists), default=0)):
+        for x in lists:
+            if i < len(x) and x[i] not in out:
+                out.append(x[i])
+                if len(out) >= limit:
+                    return out
+    return out

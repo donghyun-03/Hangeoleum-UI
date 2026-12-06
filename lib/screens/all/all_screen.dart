@@ -72,9 +72,16 @@ class _AllScreenState extends State<AllScreen> {
       (
         Icons.bookmark_border,
         '활동 스크랩',
-        '스크랩한 활동 · 지원 현황',
+        'STEP 1-4 스크랩한 활동 모아보기',
         () => Navigator.pushNamed(context, Routes.scrap),
       ),
+      if (!state.isInstitution)
+        (
+          Icons.assignment_turned_in_outlined,
+          '취업 지원현황',
+          '지원한 공고 · 서류 · 면접 · 합격 관리',
+          () => Navigator.pushNamed(context, Routes.applicationStatus),
+        ),
       (
         Icons.groups_outlined,
         '미니 프로젝트',
@@ -90,11 +97,11 @@ class _AllScreenState extends State<AllScreen> {
               : '내 AI 키를 넣고 STAR 정리·추천·자기소개서 쓰기',
           () => Navigator.pushNamed(context, Routes.aiSettings),
         ),
-      if (state.isInstitution)
+      if (state.isProvider)
         (
           Icons.add_box_outlined,
-          '프로그램 등록',
-          '기관 프로그램 · 채용 공고 올리기',
+          '활동 추가하기',
+          'STEP 3 활동 · STEP 4 채용 공고 올리기 (활동제공자)',
           () => Navigator.pushNamed(context, Routes.programRegister),
         ),
     ];

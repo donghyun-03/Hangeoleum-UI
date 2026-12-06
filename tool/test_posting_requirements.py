@@ -26,6 +26,7 @@ from crawl_postings import (  # noqa: E402
 )
 from upload_to_firestore import build_docs, criteria_key, expired, feed_docs, feed_to_write  # noqa: E402
 from posting_requirements import (  # noqa: E402
+    experiences_from_text,
     aggregate,
     edu_from_condition,
     edu_from_text,
@@ -199,6 +200,46 @@ class PostingListTest(unittest.TestCase):
         self.assertEqual(field_of(None, None, "백엔드"), "IT·데이터")
         self.assertEqual(field_of(None, None, "회계 사무"), "사무·행정")
         self.assertEqual(field_of(None, None, "요리"), "기타")
+
+
+class ExperienceTest(unittest.TestCase):
+    """관련 경험 (자격요건·우대사항의 '경험' 구절)"""
+
+    TEXT = """[자격요건]
+- Python 을 활용한 데이터 분석 경험이 있으신 분
+- 경력 3년 이상
+[우대사항]
+• SQL, Excel 등 데이터 도구를 다뤄 본 경험
+• 데이터 분석 공모전 수상 경험자 우대
+• 관련 직무 인턴 경험 우대, 고객 응대 경험
+"""
+
+    def test_phrases_and_types(self):
+        phrases, types = experiences_from_text(self.TEXT)
+        self.assertEqual(phrases[0], "Python 을 활용한 데이터 분석 경험")  # 필수가 앞
+        self.assertIn("SQL, Excel 등 데이터 도구를 다뤄 본 경험", phrases)
+        self.assertIn("관련 직무 인턴 경험", phrases)
+        self.assertIn("고객 응대 경험", phrases)
+        self.assertFalse(any("3년" in p for p in phrases))  # 연차 조건은 빼요
+        self.assertEqual(set(types), {"인턴", "공모전·수상", "고객 응대"})
+        self.assertTrue(all(len(p) <= 40 for p in phrases))
+
+    def test_aggregate_rates(self):
+        a = extract(["서울", "신입"], [], self.TEXT)
+        b = extract(["서울", "신입"], [], "• 인턴 경험 우대 • 프로젝트 경험이 있으신 분")
+        c = aggregate([{"extracted": a}, {"extracted": b}])
+        self.assertEqual(c["experienceRates"]["인턴"], 1.0)
+        self.assertEqual(c["experienceRates"]["프로젝트"], 0.5)
+        self.assertIn("프로젝트 경험", c["experiences"])
+        self.assertLessEqual(len(c["experiences"]), 8)
+
+    def test_old_extracted_without_experience(self):
+        # 예전에 뽑아 둔 결과(경험 필드 없음)도 합칠 수 있어요
+        old = extract(["서울"], [], "")
+        old.pop("experiences"); old.pop("experienceTypes")
+        c = aggregate([{"extracted": old}])
+        self.assertEqual(c["experienceRates"], {})
+        self.assertEqual(c["experiences"], [])
 
 
 class FeedTest(unittest.TestCase):

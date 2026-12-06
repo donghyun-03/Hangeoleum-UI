@@ -1,6 +1,7 @@
 // 팀(STEP 2)에서 서버와 주고받는 모델: 팀장이 받은 신청, 다른 사람에게 보이는 공개 프로필
 // (models.dart 는 여러 명이 고치는 파일이라 따로 뺐습니다)
 import 'models.dart';
+import 'saved_essay.dart';
 
 /// 팀장이 받은 신청 한 건. Firestore TeamPosts/{postId}/Applications/{applicantId}
 /// 신청자가 쓰고, 그 글의 팀장과 신청자 본인만 읽을 수 있어요. (firestore.rules)
@@ -62,6 +63,8 @@ class PublicProfile {
     this.records = 0,
     this.badges = const [],
     this.doneMissions = const [],
+    this.publicRecords = const [],
+    this.publicEssays = const [],
   });
 
   final String id;
@@ -77,6 +80,12 @@ class PublicProfile {
 
   /// 완료한 미션 (최근 20개)
   final List<DoneMission> doneMissions;
+
+  /// 공개로 둔 포트폴리오(활동 기록). 원문 메모는 빠져 있어요
+  final List<ActivityRecord> publicRecords;
+
+  /// 공개로 둔 자기소개서
+  final List<SavedEssay> publicEssays;
 
   TeamMember toMember() => TeamMember(
         id: id,

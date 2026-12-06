@@ -9,6 +9,7 @@ import 'package:hangeoleum/data/mock_data.dart';
 import 'package:hangeoleum/models/diagnosis_profile.dart';
 import 'package:hangeoleum/models/models.dart';
 import 'package:hangeoleum/models/posting_criteria.dart';
+import 'package:hangeoleum/services/essay_service.dart' show essayPostingNotes;
 import 'package:hangeoleum/services/readiness_ai.dart';
 import 'package:hangeoleum/services/readiness_service.dart';
 
@@ -236,6 +237,42 @@ void main() {
       expect(ProgramDetail.fromOpportunity(o).linkUrl, o.url);
       expect(jobPostingFromJson('x', {'title': 'a', 'deadline': '2026-11-01'}, now: now), isNull);
       expect(jobPostingFromJson('y', {'title': 'b'}, now: now)!.ddayLabel, '상시');
+    });
+  });
+
+  group('관련 경험 (공고가 원하는 경험)', () {
+    final c = PostingCriteria.fromJson({
+      'key': 'k',
+      'company': '테스트',
+      'postingCount': 3,
+      'experiences': ['Python 을 활용한 데이터 분석 경험', '관련 직무 인턴 경험'],
+      'experienceRates': {'인턴': 0.67, '프로젝트': 0.33},
+    });
+
+    test('서버 문서에서 읽고, 예전 문서(필드 없음)는 비어 있다', () {
+      expect(c.experiences, hasLength(2));
+      expect(c.experienceRateLabel, '인턴 67% · 프로젝트 33%');
+      expect(PostingCriteria.fromJson(c.toJson()).experienceRates['인턴'], 0.67);
+      final old = PostingCriteria.fromJson({'key': 'o', 'company': '예전', 'postingCount': 2});
+      expect(old.experiences, isEmpty);
+      expect(old.experienceRates, isEmpty);
+    });
+
+    test('준비도 AI 프롬프트 · 자기소개서 AI 에 관련 경험이 들어간다', () {
+      final lines = BazeReadinessJudge.postingLines(c, const []);
+      expect(lines, contains('공고가 원하는 관련 경험: Python 을 활용한 데이터 분석 경험, 관련 직무 인턴 경험'));
+      expect(lines, contains('인턴 67%'));
+      final notes = essayPostingNotes(c);
+      expect(notes.join('\n'), contains('관련 직무 인턴 경험'));
+      expect(essayPostingNotes(null), isEmpty);
+    });
+
+    test('채용 공고 카드 요건에 관련 경험 한 줄', () {
+      final o = jobPostingFromJson('p1', {
+        'title': '데이터 분석',
+        'requirements': {'experiences': ['인턴 경험', '프로젝트 경험']},
+      }, now: DateTime(2026, 12, 6))!;
+      expect(o.requirements, contains('관련 경험: 인턴 경험 / 프로젝트 경험'));
     });
   });
 }
