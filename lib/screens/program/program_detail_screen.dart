@@ -12,20 +12,24 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
-import '../../router/main_tabs.dart';
+import '../../router/routes.dart';
+import '../application/submit_essay_screen.dart';
+import '../institution/program_applicants_screen.dart';
+import '../institution/program_register_screen.dart';
+import '../record/essay_screen.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
 /// id(공고 id 또는 기관 등록 프로그램 id)로 상세를 찾습니다.
-/// TODO(API): 서버에서 프로그램 상세 조회로 교체 (응답 → ProgramDetail.fromJson)
+/// 활동제공자가 등록한 활동은 등록한 내용(설명·대상·기간) 그대로 먼저 찾아요.
 ProgramDetail? findProgramDetail(AppState state, String id) {
+  for (final p in state.programs) {
+    if (p.id == id) return ProgramDetail.fromRegistered(p);
+  }
   if (findOntongProgram(id) case final p?) return p;
   if (findOpportunity(id) case final o?) {
     return ProgramDetail.fromOpportunity(o);
-  }
-  for (final p in state.programs) {
-    if (p.id == id) return ProgramDetail.fromRegistered(p);
   }
   return null;
 }
@@ -64,11 +68,25 @@ class ProgramDetailScreen extends StatelessWidget {
         opportunity != null &&
         state.isHomeOpportunityAdded(programId) &&
         !state.isActivityStopped(step: opportunity.step, activityId: programId);
+    final done =
+        opportunity != null &&
+        state.isHomeActivityDone(step: opportunity.step, activityId: programId);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('프로그램 상세'),
         actions: [
+          // 내가 등록한 활동이면 고치기
+          if (state.myPrograms.where((x) => x.id == programId).firstOrNull case final mine?)
+            IconButton(
+              key: const ValueKey('detail-edit'),
+              tooltip: '활동 수정하기',
+              icon: const Icon(Icons.edit_outlined, color: AppColors.muted),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => ProgramRegisterScreen(editing: mine)),
+              ),
+            ),
           // 스크랩은 STEP 3·4 공고만 (스크랩 탭이 공고 id 로 관리)
           if (opportunity != null)
             IconButton(
@@ -87,7 +105,8 @@ class ProgramDetailScreen extends StatelessWidget {
             ),
         ],
       ),
-      bottomNavigationBar: registered
+      // 활동제공자가 등록한 활동도 일반 공고처럼 활동 추가 · 완료 · 신청할 수 있어요 (내가 등록한 것만 빼고)
+      bottomNavigationBar: registered && state.isInstitution
           ? null
           : BottomBar(
               child: Row(
@@ -96,23 +115,23 @@ class ProgramDetailScreen extends StatelessWidget {
                   // 추가 버튼은 내용만큼만, 신청 버튼이 남은 폭을 다 씀
                   if (homeAddable) ...[
                     AppButton(
-                      // 추가하면 '홈으로' 버튼으로 바뀌어요 (누르면 홈 나의 활동으로)
-                      label: inHome ? '홈으로' : '활동 추가',
-                      icon: inHome ? Icons.home_outlined : Icons.add,
+                      // 추가하면 '활동 완료' 버튼으로 바뀌어요. 완료하면 포트폴리오를 쓸지 물어봐요
+                      key: const ValueKey('detail-activity'),
+                      label: done ? '완료한 활동' : (inHome ? '활동 완료' : '활동 추가'),
+                      icon: done ? Icons.check_circle : (inHome ? Icons.check : Icons.add),
                       expand: false,
                       variant: ButtonVariant.outline,
-                      onPressed: inHome
-                          ? () {
-                              Navigator.popUntil(context, (r) => r.isFirst);
-                              context.read<MainTabs>().go(MainTab.home);
-                            }
-                          : () {
-                              state.addHomeOpportunity(
-                                id: programId,
-                                step: opportunity.step,
-                              );
-                              showToast(context, '홈 나의 활동에 추가했어요');
-                            },
+                      onPressed: done
+                          ? null
+                          : inHome
+                              ? () => _completeActivity(context, programId)
+                              : () {
+                                  state.addHomeOpportunity(
+                                    id: programId,
+                                    step: opportunity.step,
+                                  );
+                                  showToast(context, '홈 나의 활동에 추가했어요');
+                                },
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -124,20 +143,91 @@ class ProgramDetailScreen extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         children: [
           _Summary(p: p, step: step, today: today),
-          if (p.hasServiceInfo) _ServiceInfo(p: p, step: step),
+          // 채용 공고(STEP 4): 지원했는지 표시 → 취업 지원현황에 모여요 (예전에는 스크랩 화면에서 했어요)
+          if (opportunity != null && opportunity.step == 4)
+            AppCard(
+              key: const ValueKey('detail-applied'),
+              padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      state.isApplied(programId) ? '지원했어요. 진행 단계는 취업 지원현황에서 관리해요.' : '이 공고에 지원했나요?',
+                      style: AppText.small.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SelectChip(
+                    label: state.isApplied(programId) ? '지원했어요 ✓' : '지원했어요',
+                    selected: state.isApplied(programId),
+                    onTap: () {
+                      final was = state.isApplied(programId);
+                      state.setApplied(programId, !was);
+                      showToast(context, was ? '지원 표시를 지웠어요' : '취업 지원현황에 추가했어요');
+                    },
+                  ),
+                ],
+              ),
+            ),
+          // 활동제공자가 등록한 활동은 처음부터 STEP·유형을 골라 넣어서 '한걸음 분류' 카드는 안 보여요
+          if (p.hasServiceInfo && !registered) _ServiceInfo(p: p, step: step),
+          // STEP 4 공고를 활동에 추가했으면: 이 공고로 AI 자기소개서 쓰기 (회사·직무가 공고 그대로 채워지고 공고 요건이 AI 에게 가요)
+          if (opportunity != null && opportunity.step == 4 && (inHome || done))
+            AppCard(
+              key: const ValueKey('detail-essay'),
+              color: AppColors.greenLight,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => EssayScreen(opportunityId: programId)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.edit_note, color: AppColors.greenDark),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${opportunity.org} AI 자기소개서 쓰기', style: AppText.bodyBold),
+                        Text('이 공고의 직무·요건에 맞춰 활동을 추천하고 글을 써 줘요', style: AppText.caption),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: AppColors.greenDark),
+                ],
+              ),
+            ),
+          // 내가 등록한 활동이면: 앱에서 지원한 사람 보기
+          if (state.myPrograms.any((x) => x.id == programId))
+            AppCard(
+              key: const ValueKey('detail-applicants'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => ProgramApplicantsScreen(programId: programId)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.insights_outlined, color: AppColors.ink),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('내가 등록한 활동이에요 · 현황분석', style: AppText.bodyBold)),
+                  const Icon(Icons.chevron_right, color: AppColors.subtle),
+                ],
+              ),
+            ),
+          // 다른 활동제공자가 올린 활동: 추가·지원하면 무엇이 전달되는지 알려 줘요
+          if (registered && !state.myPrograms.any((x) => x.id == programId))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+              child: Text(
+                '이 활동을 추가·지원하면 활동제공자에게 이름 · 성별 · 나이 · 지역 · 관심 직무와 공개한 포트폴리오가 보여요.',
+                style: AppText.caption.copyWith(fontSize: 11.5),
+              ),
+            ),
           if (closed)
             AppCard(
               color: AppColors.soft,
               child: Text(
                 '모집이 끝난 프로그램이에요${p.closedReason != null ? ' (${p.closedReason})' : ''}. 비슷한 프로그램은 STEP 탭에서 찾아보세요.',
-                style: AppText.small.copyWith(fontSize: 13),
-              ),
-            ),
-          if (registered)
-            AppCard(
-              color: AppColors.soft,
-              child: Text(
-                '기관이 등록한 프로그램이에요. 검수가 끝나면 STEP ${step ?? ''}에 노출돼요.',
                 style: AppText.small.copyWith(fontSize: 13),
               ),
             ),
@@ -891,4 +981,39 @@ String _sourceTileTitle(String rawUrl, {required int index}) {
   final host = uri?.host.replaceFirst('www.', '') ?? '';
   if (host.isEmpty) return '원문 링크 ${index + 1}';
   return '원문 링크 ${index + 1} · $host';
+}
+
+
+/// 상세 화면의 '활동 완료': 홈 나의 활동에서 완료 체크한 것과 같아요. 끝나면 포트폴리오를 쓸지 물어봐요
+Future<void> _completeActivity(BuildContext context, String id) async {
+  final o = findOpportunity(id);
+  if (o == null) return;
+  // 채용 공고(STEP 4)는 '활동 완료' = 지원 완료: 어떤 자기소개서를 냈는지 고르고 취업 지원현황에 남겨요
+  if (o.step == 4) {
+    await completeJobActivity(context, id);
+    return;
+  }
+  final state = context.read<AppState>();
+  if (!state.isHomeActivityDone(step: o.step, activityId: o.id)) {
+    state.toggleHomeActivityDone(step: o.step, activityId: o.id);
+  }
+  final write = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      content: Text(
+        "'${o.title}' 활동을 끝냈어요.\n포트폴리오를 작성할까요?",
+        style: AppText.body.copyWith(fontSize: 14),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('나중에', style: TextStyle(color: AppColors.subtle))),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('작성하기', style: TextStyle(color: AppColors.green))),
+      ],
+    ),
+  );
+  if (!context.mounted) return;
+  if (write == true) {
+    AppNav.toRecordWrite(context, title: o.title, step: o.step, activityId: o.id);
+  } else {
+    showToast(context, '완료했어요. 활동 기록 > 포트폴리오에 남아요');
+  }
 }

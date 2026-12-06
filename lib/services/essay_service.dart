@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../models/models.dart';
+import '../models/posting_criteria.dart';
 import 'llm_client.dart';
 
 /// 회사 유형 (AI 진단 Q4 와 같은 보기)
@@ -20,7 +21,16 @@ class EssayTarget {
   final String job; // 지원 직무 (선택, 예: 서비스 기획)
   final String companyType;
   final List<String> interests; // 직무가 없을 때 기준이 되는 관심 분야
-  const EssayTarget({this.company = '', this.job = '', required this.companyType, this.interests = const []});
+
+  /// 이 기업(·직무) 채용 공고에서 모은 사실 (크롤링한 공고 기준이 있을 때만). 예: '자주 나온 기술: SQL, Python'
+  final List<String> postingNotes;
+  const EssayTarget({
+    this.company = '',
+    this.job = '',
+    required this.companyType,
+    this.interests = const [],
+    this.postingNotes = const [],
+  });
 
   /// 직무가 있으면 직무, 없으면 관심 분야
   String get focus => job.isNotEmpty ? job : interests.join('·');
@@ -29,7 +39,26 @@ class EssayTarget {
   String get label => [if (company.isNotEmpty) company, focus].join(' ');
 
   /// AI 에게 보낼 모양
-  Map<String, dynamic> toJson() => {'company': company, 'job': job, 'interests': interests, 'company_type': companyType};
+  Map<String, dynamic> toJson() => {
+        'company': company,
+        'job': job,
+        'interests': interests,
+        'company_type': companyType,
+        if (postingNotes.isNotEmpty) 'posting_criteria': postingNotes,
+      };
+}
+
+/// 크롤링한 공고 기준 → 자기소개서 AI 에게 줄 사실 몇 줄 (공고 본문은 없고 뽑은 값만)
+List<String> essayPostingNotes(PostingCriteria? p) {
+  if (p == null) return const [];
+  return [
+    '근거: ${p.basisLabel}',
+    if (p.skills.isNotEmpty) '자주 나온 기술·직무: ${p.skills.take(8).join(', ')}',
+    if (p.experiences.isNotEmpty) '공고가 원하는 관련 경험: ${p.experiences.take(5).join(' / ')}',
+    if (p.experienceRates.isNotEmpty) '경험 종류(언급한 공고 비율): ${p.experienceRateLabel}',
+    if (p.certificates.isNotEmpty) '공고에 나온 자격증: ${p.certificates.join(', ')}',
+    '포트폴리오·깃허브 언급 ${(p.portfolioRate * 100).round()}% · 협업 언급 ${(p.teamworkRate * 100).round()}%',
+  ];
 }
 
 /// 활동 하나에 대한 AI 의견
@@ -109,6 +138,9 @@ const recommendPrompt = '''
 입력: 희망 기업(없을 수 있음), 지원 직무(없을 수 있음), 관심 분야, 회사 유형, 활동 기록 목록.
 - 지원 직무가 비어 있으면 관심 분야를 기준으로 판단해.
 - 희망 기업이 있으면 그 업종과 회사 유형에 맞춰 판단하되, 기업 정보(인재상, 사업 내용 등)를 지어내지 마.
+- posting_criteria(그 기업 실제 채용 공고에서 모은 기술·관련 경험·자격증)가 있으면 그것을 직무 연관성의 기준으로 써.
+  공고가 원하는 경험·기술과 맞닿는 활동을 먼저 고르고, gaps 도 공고가 원하는데 기록에 없는 경험으로.
+  posting_criteria 가 없으면 지원 직무에서 보통 보는 경험으로 판단해.
 할 일:
 - 지원 직무에 가장 도움이 되는 활동을 최대 3개 골라 recommended 를 true 로 해.
   고르는 순서: 직무 연관성 > 내 역할과 숫자 결과가 분명함 > 첨부(증거)가 있음 > 최근 활동.
@@ -132,6 +164,7 @@ const essayPrompt = '''
 - body: 고른 활동을 근거로 써. 앞쪽 활동을 중심으로, 한 활동은 상황 → 목표 → 행동 → 결과 흐름으로.
   행동은 무엇을 어떻게 했는지 구체적으로, 결과는 기록에 있는 숫자를 그대로 써.
   마지막 문단은 이 경험을 지원 직무(희망 기업이 있으면 그 회사)에서 어떻게 쓸지로 마무리해.
+  posting_criteria 가 있으면 공고가 원하는 기술·경험과 내 활동이 어떻게 이어지는지 드러나게 써. (공고에 없는 기업 정보는 쓰지 마)
 - 공백 포함 글자 수: title 과 body 를 합쳐 한도의 85~100% 로 맞춰. 한도를 넘기지 마.
 - "~습니다" 체. 문단은 2~4개, 문단 사이에는 빈 줄 하나.
 - 기록과 추가 답변에 없는 숫자, 역할, 성과, 기업 정보(인재상, 사업 등)는 절대 지어내지 마.

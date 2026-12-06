@@ -1,17 +1,60 @@
-// [추가 기능 3] 활동 스크랩 · 지원 여부 — 전체 탭 '활동 스크랩'에서 들어감 (STEP 3 도전 + STEP 4 취업 공고)
-// STEP 3·4 공고 카드의 북마크로 스크랩 → 여기서 지원했는지 / 안 했는지 관리
+// 활동 스크랩 — 전체 탭 '활동 스크랩'에서 들어가요.
+// 스크랩한 것을 모아 보기만 하고, 누르면 그 활동의 상세 화면으로 가요. 위의 STEP 1~4 로 나눠 볼 수 있어요.
+//  - STEP 1 미션: 미션 상세의 북마크 / STEP 2 팀 모집 글: 팀 신청 화면의 북마크 / STEP 3·4 공고: 카드·상세의 북마크
+// 지원 여부(지원했어요)는 공고 상세 화면에서 표시하고, 진행 단계는 취업 지원현황에서 관리해요.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/mock_data.dart';
 import '../../models/models.dart';
-import '../../router/main_tabs.dart';
 import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-enum _Filter { all, todo, applied }
+/// 스크랩 한 건을 화면에 보일 모양으로 (어느 STEP 의 무엇인지)
+class _ScrapItem {
+  const _ScrapItem({required this.id, required this.step, required this.title, required this.sub, required this.open});
+  final String id;
+  final int step;
+  final String title;
+  final String sub;
+  final void Function(BuildContext context) open;
+}
+
+_ScrapItem? _resolve(AppState state, Scrap s) {
+  final id = s.opportunityId;
+  if (findOpportunity(id) case final o?) {
+    return _ScrapItem(
+      id: id,
+      step: o.step,
+      title: o.title,
+      sub: [o.org, if (o.region.isNotEmpty) o.region, o.ddayLabel].join(' · '),
+      open: (c) => AppNav.toProgramDetail(c, id),
+    );
+  }
+  for (final m in state.missions) {
+    if (m.id == id) {
+      return _ScrapItem(
+        id: id,
+        step: 1,
+        title: m.title,
+        sub: '${m.category} · ${m.minutes}분',
+        open: (c) => AppNav.toMissionDetail(c, id),
+      );
+    }
+  }
+  if (state.teamPostById(id) case final p?) {
+    return _ScrapItem(
+      id: id,
+      step: 2,
+      title: p.title,
+      sub: '${p.category} · ${p.current}/${p.max}명 · ${p.mode}',
+      open: (c) => AppNav.toTeamApply(c, id),
+    );
+  }
+  return null; // 목록에서 빠진 공고·글
+}
 
 class ScrapScreen extends StatefulWidget {
   const ScrapScreen({super.key});
@@ -21,132 +64,84 @@ class ScrapScreen extends StatefulWidget {
 }
 
 class _ScrapScreenState extends State<ScrapScreen> {
-  _Filter _filter = _Filter.all;
+  int? _step; // null = 전체
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    // 공고는 서버(크롤링 공고·온통청년 정책)에서 받아 둔 목록에서 찾아요 (findOpportunity). 목록에서 빠진 공고는 안 보여요
     final items = [
       for (final s in state.scraps)
-        if (findOpportunity(s.opportunityId) case final o?) (s, o),
-    ];
-    final applied = items.where((x) => x.$1.applied).length;
-    final shown = items.where((x) => switch (_filter) {
-          _Filter.all => true,
-          _Filter.todo => !x.$1.applied,
-          _Filter.applied => x.$1.applied,
-        });
+        if (_resolve(state, s) case final it?) (s, it),
+    ]..sort((a, b) => b.$1.scrappedAt.compareTo(a.$1.scrappedAt));
+    int count(int step) => items.where((x) => x.$2.step == step).length;
+    final shown = _step == null ? items : items.where((x) => x.$2.step == _step).toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('활동 스크랩'), centerTitle: false, titleSpacing: 20),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          AppCard(
-            child: StatRow(center: true, items: [
-              (items.length, '스크랩'),
-              (items.length - applied, '지원 전'),
-              (applied, '지원 완료'),
-            ]),
-          ),
-          // 지원한 공고의 진행 단계(서류·면접·결과)는 취업 지원현황에서 관리
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => Navigator.pushNamed(context, Routes.applicationStatus),
-              child: Text('취업 지원현황 보기 ›', style: AppText.caption.copyWith(fontSize: 12, color: AppColors.green)),
-            ),
-          ),
           ChipWrap(children: [
-            for (final (f, label) in [(_Filter.all, '전체'), (_Filter.todo, '지원 전'), (_Filter.applied, '지원 완료')])
-              SelectChip(label: label, selected: _filter == f, onTap: () => setState(() => _filter = f)),
+            SelectChip(
+              key: const ValueKey('scrap-all'),
+              label: '전체',
+              count: items.length,
+              selected: _step == null,
+              onTap: () => setState(() => _step = null),
+            ),
+            for (final step in const [1, 2, 3, 4])
+              SelectChip(
+                key: ValueKey('scrap-step-$step'),
+                label: 'STEP $step',
+                count: count(step),
+                selected: _step == step,
+                onTap: () => setState(() => _step = step),
+              ),
           ]),
           const SizedBox(height: 14),
           if (shown.isEmpty)
-            const EmptyState(icon: Icons.bookmark_border, title: '스크랩한 활동이 없어요', desc: 'STEP 3·4 활동의 북마크를 눌러 스크랩해 보세요.'),
-          for (final (s, o) in shown) _ScrapCard(scrap: s, o: o),
-          if (items.isNotEmpty)
-            Center(
-              child: TextButton(
-                onPressed: () {
-                  Navigator.popUntil(context, (r) => r.isFirst);
-                  context.read<MainTabs>().go(MainTab.step, step: 4);
-                },
-                child: Text('활동 더 보러 가기 ›', style: AppText.caption.copyWith(fontSize: 12)),
+            EmptyState(
+              icon: Icons.bookmark_border,
+              title: _step == null ? '스크랩한 활동이 없어요' : 'STEP $_step 에서 스크랩한 활동이 없어요',
+              desc: '활동 상세 화면 오른쪽 위의 북마크를 눌러 스크랩해 보세요.',
+            ),
+          for (final (s, it) in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppCard(
+                key: ValueKey('scrap-${it.id}'),
+                onTap: () => it.open(context),
+                padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                            TagBadge('STEP ${it.step}', tone: BadgeTone.gray),
+                            Text('스크랩 ${s.scrappedAt.month}/${s.scrappedAt.day}', style: AppText.caption.copyWith(fontSize: 11)),
+                          ]),
+                          const SizedBox(height: 4),
+                          Text(it.title, style: AppText.bodyBold, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          Text(it.sub, style: AppText.caption.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '스크랩 취소',
+                      onPressed: () {
+                        state.toggleScrap(it.id);
+                        showToast(context, '스크랩을 취소했어요');
+                      },
+                      icon: const Icon(Icons.bookmark, color: AppColors.green),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
       ),
-    );
-  }
-}
-
-class _ScrapCard extends StatelessWidget {
-  const _ScrapCard({required this.scrap, required this.o});
-  final Scrap scrap;
-  final Opportunity o;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.read<AppState>();
-    return AppCard(
-      onTap: () => AppNav.toProgramDetail(context, o.id),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                TagBadge('STEP ${o.step}', tone: BadgeTone.gray),
-                Text(o.step == 4 ? o.field : kindLabel[o.kind]!, style: AppText.caption.copyWith(fontSize: 11)),
-                TagBadge(o.ddayLabel, tone: !o.alwaysOpen && o.dday <= 7 ? BadgeTone.red : BadgeTone.gray),
-              ]),
-              const SizedBox(height: 4),
-              Text(o.title, style: AppText.bodyBold, maxLines: 2, overflow: TextOverflow.ellipsis),
-              Text('${o.org} · ${o.region} · 스크랩 ${scrap.scrappedAt.month}/${scrap.scrappedAt.day}', style: AppText.caption.copyWith(fontSize: 12)),
-            ]),
-          ),
-          IconButton(
-            tooltip: '스크랩 취소',
-            onPressed: () {
-              state.toggleScrap(o.id);
-              showToast(context, scrap.applied ? '스크랩을 취소했어요. 지원현황에는 그대로 남아요' : '스크랩을 취소했어요');
-            },
-            icon: const Icon(Icons.bookmark, color: AppColors.green),
-          ),
-        ]),
-        const SizedBox(height: 12),
-        // 지원 여부
-        Row(children: [
-          for (final (v, label) in [(false, '아직 안 했어요'), (true, '지원했어요')]) ...[
-            if (v) const SizedBox(width: 8),
-            Expanded(
-              child: Material(
-                color: scrap.applied == v ? (v ? AppColors.green : AppColors.soft) : AppColors.paper,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  side: BorderSide(color: scrap.applied == v ? (v ? AppColors.green : AppColors.dim) : AppColors.line),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  onTap: () => state.setApplied(o.id, v),
-                  child: SizedBox(
-                    height: 38,
-                    child: Center(
-                      child: Text(label,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: scrap.applied == v ? (v ? AppColors.paper : AppColors.ink) : AppColors.subtle,
-                          )),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ]),
-      ]),
     );
   }
 }

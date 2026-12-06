@@ -6,6 +6,7 @@
 // - enum 은 이름(name)으로 저장합니다. 모르는 값이면 기본값으로 읽습니다.
 // - 필드가 비어 있어도 앱이 죽지 않도록 모든 값에 기본값을 둡니다.
 import '../models/models.dart';
+import '../models/program_applicant.dart';
 import '../models/saved_essay.dart';
 import '../models/team_models.dart';
 
@@ -128,6 +129,7 @@ Map<String, dynamic> recordToJson(ActivityRecord r) => {
         for (final a in r.attachments)
           {'id': a.id, 'type': a.type.name, 'name': a.name, 'uri': a.uri, 'size': a.size},
       ],
+      if (r.activityId != null) 'activityId': r.activityId,
     };
 
 ActivityRecord recordFromJson(Map<String, dynamic> j) {
@@ -149,8 +151,23 @@ ActivityRecord recordFromJson(Map<String, dynamic> j) {
           size: asIntOrNull(asMap(a)['size']),
         ),
     ],
+    activityId: j['activityId'] is String && (j['activityId'] as String).isNotEmpty ? j['activityId'] as String : null,
   );
 }
+
+/// 공개 프로필에 올리는 기록 (원문 메모는 빼고, 첨부는 깃허브 링크만 주소를 남겨요)
+Map<String, dynamic> publicRecordToJson(ActivityRecord r) => {
+      'id': r.id,
+      'step': r.step,
+      'title': r.title,
+      'date': r.date,
+      'star': {'s': r.star.s, 't': r.star.t, 'a': r.star.a, 'r': r.star.r},
+      'attachments': [
+        for (final a in r.attachments)
+          {'id': a.id, 'type': a.type.name, 'name': a.name, 'uri': a.type == AttachmentType.github ? a.uri : ''},
+      ],
+      if (r.activityId != null) 'activityId': r.activityId,
+    };
 
 // ───────────────────────── 스크랩 · 지원현황
 Map<String, dynamic> scrapToJson(Scrap s) => {
@@ -161,6 +178,7 @@ Map<String, dynamic> scrapToJson(Scrap s) => {
       'stage': s.stage?.name,
       'memo': s.memo,
       'bookmarked': s.bookmarked,
+      'essayId': s.essayId,
     };
 
 Scrap scrapFromJson(Map<String, dynamic> j) {
@@ -173,6 +191,7 @@ Scrap scrapFromJson(Map<String, dynamic> j) {
     stage: j['stage'] == null ? null : enumByName(ApplyStage.values, j['stage'], ApplyStage.applied),
     memo: asStr(j['memo']),
     bookmarked: j['bookmarked'] != false,
+    essayId: asStrOrNull(j['essayId']),
   );
 }
 
@@ -279,16 +298,17 @@ Opportunity? jobPostingFromJson(String id, Map<String, dynamic> j, {DateTime? no
     sourceName: asStr(j['source'], '채용 사이트'),
     company: asStrOrNull(j['company']),
     alwaysOpen: deadline == null,
-    requirements: [
-      if (asStrOrNull(j['education']) case final e?) '학력: $e',
-      if (asDouble(req['minGpa']) case final g?) '학점: $g / 4.5 이상',
-      if (english.isNotEmpty)
-        '어학: ${asStr(english['exam'])} ${asStr(english['score'])}${english['required'] == true ? ' 이상' : ' (우대)'}',
-      if (asStringList(req['certificates']) case final c when c.isNotEmpty) '자격증: ${c.join(', ')}',
-      if (asStringList(req['skills']).where((s) => !s.contains('/')).toList() case final s when s.isNotEmpty)
-        '기술: ${s.take(8).join(', ')}',
-      if (req['portfolio'] == true) '포트폴리오·깃허브 제출 언급',
-    ],
+    requirements: jobRequirementLines(
+      education: asStrOrNull(j['education']),
+      minGpa: asDouble(req['minGpa']),
+      englishExam: english.isEmpty ? '' : asStr(english['exam']),
+      englishScore: english.isEmpty ? '' : asStr(english['score']),
+      englishRequired: english['required'] == true,
+      certificates: asStringList(req['certificates']),
+      skills: asStringList(req['skills']),
+      experiences: asStringList(req['experiences']),
+      portfolio: req['portfolio'] == true,
+    ),
   );
 }
 
@@ -307,6 +327,25 @@ Map<String, dynamic> programToJson(Program p) => {
       'target': p.target,
       'desc': p.desc,
       'link': p.link,
+      if (p.ownerUid.isNotEmpty) 'ownerUid': p.ownerUid,
+      // STEP 4 채용 공고: 크롤링한 공고(JobPostings)와 같은 키
+      if (p.step == 4) ...{
+        'company': p.org,
+        'job': p.job,
+        'employment': p.employment,
+        'career': p.career,
+        'education': p.education,
+        'requirements': {
+          'minGpa': p.minGpa,
+          'english': p.englishExam.isEmpty && p.englishScore.isEmpty
+              ? null
+              : {'exam': p.englishExam, 'score': p.englishScore, 'required': true},
+          'certificates': p.certificates,
+          'skills': p.skills,
+          'experiences': p.experiences,
+          'portfolio': p.portfolio,
+        },
+      },
     };
 
 Program programFromJson(String id, Map<String, dynamic> j) => Program(
@@ -323,6 +362,45 @@ Program programFromJson(String id, Map<String, dynamic> j) => Program(
       target: asStr(j['target']),
       desc: asStr(j['desc']),
       link: asStr(j['link']),
+      ownerUid: asStr(j['ownerUid']),
+      job: asStr(j['job']),
+      employment: asStr(j['employment']),
+      career: asStr(j['career']),
+      education: asStr(j['education']),
+      minGpa: asDouble(asMap(j['requirements'])['minGpa']),
+      englishExam: asStr(asMap(asMap(j['requirements'])['english'])['exam']),
+      englishScore: asStr(asMap(asMap(j['requirements'])['english'])['score']),
+      certificates: asStringList(asMap(j['requirements'])['certificates']),
+      skills: asStringList(asMap(j['requirements'])['skills']),
+      experiences: asStringList(asMap(j['requirements'])['experiences']),
+      portfolio: asMap(j['requirements'])['portfolio'] == true,
+    );
+
+// ───────────────────────── 활동제공자 활동의 지원자 (Programs/{programId}/Applicants/{uid})
+Map<String, dynamic> programApplicantToJson(ProgramApplicant a) => {
+      'programId': a.programId,
+      'uid': a.uid,
+      'name': a.name,
+      'status': a.status.name,
+      'essay': a.essay == null ? null : {'id': a.essay!.id, ...savedEssayToJson(a.essay!)},
+      'gender': a.gender,
+      'age': a.age,
+      'region': a.region,
+      'job': a.job,
+      'updatedAt': _date(a.updatedAt ?? DateTime.now()),
+    };
+
+ProgramApplicant programApplicantFromJson(String programId, String uid, Map<String, dynamic> j) => ProgramApplicant(
+      programId: programId,
+      uid: uid,
+      name: asStr(j['name'], '이름 없음'),
+      status: enumByName(ProgramApplicantStatus.values, j['status'], ProgramApplicantStatus.added),
+      essay: j['essay'] is Map ? savedEssayFromJson(asStr(asMap(j['essay'])['id']), asMap(j['essay'])) : null,
+      updatedAt: asDate(j['updatedAt']),
+      gender: asStr(j['gender']),
+      age: asInt(j['age'], 0),
+      region: asStr(j['region']),
+      job: asStr(j['job']),
     );
 
 // ───────────────────────── 팀장이 받은 신청 (TeamPosts/{postId}/Applications/{applicantId})
@@ -362,7 +440,12 @@ Map<String, dynamic> publicProfileToJson(PublicProfile p) => {
       'badges': p.badges,
       'doneMissions': [
         for (final m in p.doneMissions)
-          {'step': m.step, 'title': m.title, 'category': m.category, 'minutes': m.minutes, 'doneAt': _date(m.doneAt)},
+          {'id': m.id, 'step': m.step, 'title': m.title, 'category': m.category, 'minutes': m.minutes, 'doneAt': _date(m.doneAt)},
+      ],
+      // 공개로 둔 포트폴리오 · 자기소개서 (활동 기록 화면의 눈 표시)
+      'publicRecords': [for (final r in p.publicRecords) publicRecordToJson(r)],
+      'publicEssays': [
+        for (final e in p.publicEssays) {'id': e.id, ...savedEssayToJson(e)},
       ],
     };
 
@@ -378,12 +461,17 @@ PublicProfile publicProfileFromJson(String id, Map<String, dynamic> j) => Public
       doneMissions: [
         for (final m in asList(j['doneMissions']))
           DoneMission(
+            id: asStr(asMap(m)['id']),
             step: _step(asInt(asMap(m)['step'], 1)),
             title: asStr(asMap(m)['title']),
             category: asStr(asMap(m)['category']),
             minutes: asInt(asMap(m)['minutes']),
             doneAt: asDate(asMap(m)['doneAt']) ?? DateTime(2026),
           ),
+      ],
+      publicRecords: [for (final r in asList(j['publicRecords'])) recordFromJson(asMap(r))],
+      publicEssays: [
+        for (final e in asList(j['publicEssays'])) savedEssayFromJson(asStr(asMap(e)['id']), asMap(e)),
       ],
     );
 
@@ -404,6 +492,7 @@ Map<String, dynamic> savedEssayToJson(SavedEssay e) => {
         for (final s in e.sources)
           {'recordId': s.recordId, 'title': s.title, 'date': s.date, 'step': s.step, 'used': s.used},
       ],
+      if (e.opportunityId != null) 'opportunityId': e.opportunityId,
     };
 
 SavedEssay savedEssayFromJson(String id, Map<String, dynamic> j) => SavedEssay(
@@ -429,4 +518,5 @@ SavedEssay savedEssayFromJson(String id, Map<String, dynamic> j) => SavedEssay(
             used: asMap(x)['used'] != false,
           ),
       ],
+      opportunityId: asStrOrNull(j['opportunityId']),
     );

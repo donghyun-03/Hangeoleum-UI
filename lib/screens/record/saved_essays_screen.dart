@@ -67,20 +67,27 @@ class SavedEssaysScreen extends StatelessWidget {
 }
 
 class SavedEssayListCard extends StatelessWidget {
-  const SavedEssayListCard({super.key, required this.essay});
+  const SavedEssayListCard({super.key, required this.essay, this.trailing, this.onTap});
   final SavedEssay essay;
+
+  /// 제목 줄 오른쪽 끝 (예: 공개/비공개 눈 표시)
+  final Widget? trailing;
+
+  /// 누르면 (없으면 내 자기소개서 상세로)
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final e = essay;
     final used = e.usedSources;
     return AppCard(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SavedEssayDetailScreen(essayId: e.id),
-        ),
-      ),
+      onTap: onTap ??
+          () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SavedEssayDetailScreen(essayId: e.id),
+                ),
+              ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -96,6 +103,7 @@ class SavedEssayListCard extends StatelessWidget {
                 ),
               ),
               Text(_ymd(e.updatedAt ?? e.createdAt), style: AppText.caption),
+              ?trailing,
             ],
           ),
           const SizedBox(height: 4),

@@ -24,6 +24,7 @@ class ReadinessInput {
     required this.acceptedTeams,
     required this.doneTeamIds,
     this.doneActivities = const [],
+    this.applications = const [],
     this.likes = const [],
     this.needsDirection = false,
     this.candidates = const [],
@@ -44,6 +45,7 @@ class ReadinessInput {
         acceptedTeams: acceptedTeams,
         doneTeamIds: doneTeamIds,
         doneActivities: doneActivities,
+        applications: applications,
         likes: likes,
         needsDirection: needsDirection,
         candidates: c,
@@ -65,6 +67,9 @@ class ReadinessInput {
   /// 홈에서 완료한 STEP 3·4 활동 (교육·공모전·공고). "제목 (기관)"
   final List<String> doneActivities;
 
+  /// 취업 지원현황 (AppState.applicationSummary): '회사 · 공고 · 단계 · 자소서 제출'
+  final List<String> applications;
+
   /// 재료를 한 줄로 묶은 값 (재료가 같은지 비교할 때). 앱은 이제 이 값 대신 재료가 바뀌는 순간에 표시해 둬요(AppState._markReadinessStale).
   String get signature => jsonEncode({
         'd': diagnosis.answers,
@@ -76,6 +81,7 @@ class ReadinessInput {
         'r': [for (final r in records) '${r.id}:${r.title}:${r.star.r}:${r.attachments.length}'],
         't': [for (final p in acceptedTeams) '${p.id}:${doneTeamIds.contains(p.id)}'],
         'o': doneActivities,
+        'ap': applications,
         'k': likes,
         // 공고 기준이 새로 들어오거나 다시 수집되면 AI 판단도 다시 받습니다.
         'p': posting == null ? null : '${posting!.key}:${posting!.fetchedAt}:${posting!.postingCount}',
@@ -124,6 +130,7 @@ class BazeReadinessJudge implements ReadinessJudge {
 기준은 [목표 기준]의 "기준 출처"를 따라.
 - 관심기업 실제 공고: [공고 기준]에 적힌 값이 최우선이야. 학점·어학은 공고 필수 기준 대비로, certificate 는 공고에 나온 자격증, job_skill 은 공고에 자주 나온 기술·직무를 기록과 직접 대조해서 매겨.
   · 공고가 언급하지 않는 항목(예: 어학 기준 없음, 자격증 언급 없음)은 weight 를 낮게. 포트폴리오·협업 언급 비율이 높으면 portfolio 를 높게.
+  · "공고가 원하는 관련 경험"·"경험 종류"를 기록과 직접 대조해. 공고가 원하는 경험(예: 인턴, 데이터 분석 프로젝트)이 기록에 있으면 job_skill·portfolio 근거로 쓰고 evidence 에 적어. 없으면 gaps 에 그 경험을 쉬운 말로 적고, next_action 은 그 경험을 쌓을 작은 한 걸음으로.
   · 공고 본문을 못 읽었거나(본문 0건) 공고가 1건뿐이면 참고 비중에서 크게 벗어나지 마.
   · [지원 자격]에 학력 조건이 있으면 점수와 따로 summary 첫마디로 알려 줘. 학력 때문에 점수를 깎지는 마.
 - 러프 기준(기업 유형별 앱 기준값): 실제 공고가 아니야. 회사 이름이 있어도 그 회사 기준을 아는 척 지어내지 말고, 기업 유형·분야의 일반적인 신입 기준으로 판단해.
@@ -167,6 +174,9 @@ ${BazeRecommendJudge.rules}
       '- 공고에 자주 나온 기술·직무: ${list(p.skills)}',
       '- 포트폴리오·깃허브 언급 ${(p.portfolioRate * 100).round()}% · 협업 언급 ${(p.teamworkRate * 100).round()}%',
       '- 경력 조건: ${list(p.careers)}',
+      // 관련 경험: 직무 역량·포트폴리오를 판단할 때 기록과 직접 대조
+      '- 공고가 원하는 관련 경험: ${list(p.experiences)}',
+      '- 경험 종류(언급한 공고 비율): ${p.experienceRates.isEmpty ? '언급 거의 없음' : p.experienceRateLabel}',
       '[지원 자격] ${eligibility.isEmpty ? '특이사항 없음' : eligibility.join(' / ')}',
     ].join('\n');
   }
@@ -212,6 +222,10 @@ ${teams.isEmpty ? '- 없음' : teams.join('\n')}
 
 [완료한 교육·공모전·공고]
 ${i.doneActivities.isEmpty ? '- 없음' : i.doneActivities.map((t) => '- $t').join('\n')}
+
+[취업 지원현황 (회사 · 공고 · 진행 단계)]
+${i.applications.isEmpty ? '- 없음' : i.applications.map((t) => '- $t').join('\n')}
+(서류·면접까지 간 공고는 그 직무 준비가 어느 정도 됐다는 신호, 불합격이 이어지면 그 직무에서 부족한 영역을 짚어 줘)
 
 [규칙으로 계산한 참고 점수] 준비도 ${rule.score}, ${[for (final a in rule.areas) '${readinessAreaKey[a.area]} ${a.score}'].join(', ')}
 

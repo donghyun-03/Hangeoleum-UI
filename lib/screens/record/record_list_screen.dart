@@ -1,6 +1,6 @@
-// 활동 기록 목록 (STAR 로 정리된 카드)
-// 연필 → 기록 작성 / 카드의 수정 → 기록 수정(삭제는 그 안에서) / 경험 리포트·자기소개서
-// 검색창: 제목 · 원문 · STAR 내용으로 찾기
+// 활동 기록 화면 — 1탭 포트폴리오(완료한 활동 카드 + 활동 없이 쓴 기록, portfolio_section.dart) · 2탭 자기소개서
+// + → 기록 작성 / 카드 → 그 활동의 기록(STAR, 수정은 연필) / 리포트 / 카드의 눈 표시 → 다른 사람에게 공개·비공개
+// 검색창: 활동 이름 · 기록 제목 · 원문 · STAR 내용으로 찾기
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,7 +9,8 @@ import '../../router/routes.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import 'record_edit_screen.dart';
+import '../../models/portfolio.dart';
+import 'portfolio_section.dart';
 import 'record_report_screen.dart';
 import 'essay_screen.dart';
 import 'saved_essays_screen.dart';
@@ -26,6 +27,7 @@ class RecordListScreen extends StatefulWidget {
 class _RecordListScreenState extends State<RecordListScreen>
     with SingleTickerProviderStateMixin {
   final _search = TextEditingController();
+  int? _step; // 포트폴리오 STEP 분류 (null = 전체)
   late final TabController _tabController =
       TabController(length: 2, vsync: this)..addListener(() {
         if (!_tabController.indexIsChanging) setState(() {});
@@ -38,13 +40,6 @@ class _RecordListScreenState extends State<RecordListScreen>
     super.dispose();
   }
 
-  /// 'YYYY-MM-DD' → 정렬용 숫자 (예: 2026-10-16 → 20261016)
-  static int _dateKey(String date) {
-    final parts = date.split('-');
-    if (parts.length != 3) return 0;
-    return parts.fold(0, (sum, p) => sum * 100 + (int.tryParse(p) ?? 0));
-  }
-
   /// 제목 · 원문 · STAR 에 검색어가 들어 있는지
   static bool _matches(ActivityRecord r, String q) => [
     r.title,
@@ -55,20 +50,18 @@ class _RecordListScreenState extends State<RecordListScreen>
     r.star.r,
   ].any((t) => t.toLowerCase().contains(q));
 
-  void _openEdit(ActivityRecord r) => Navigator.push(
-    context,
-    MaterialPageRoute<void>(builder: (_) => RecordEditScreen(record: r)),
-  );
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final sorted = [...state.records]
-      ..sort((a, b) => _dateKey(a.date).compareTo(_dateKey(b.date)));
+    final items = state.portfolioOf(state.user.id);
     final q = _search.text.trim().toLowerCase();
-    final shown = q.isEmpty
-        ? sorted
-        : sorted.where((r) => _matches(r, q)).toList();
+    final searched = q.isEmpty
+        ? items
+        : items
+              .where((it) => it.title.toLowerCase().contains(q) || it.records.any((r) => _matches(r, q)))
+              .toList();
+    int count(int step) => searched.where((it) => it.step == step).length;
+    final shown = _step == null ? searched : searched.where((it) => it.step == _step).toList();
     final isPortfolioTab = _tabController.index == 0;
 
     return Scaffold(
@@ -121,14 +114,14 @@ class _RecordListScreenState extends State<RecordListScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          // 1탭: 포트폴리오
+          // 1탭: 포트폴리오 — 완료한 활동이 모두 카드로 (기록을 안 써도 남아요), 누르면 그 활동의 기록
           Stack(
             children: [
-              state.records.isEmpty
+              items.isEmpty
                   ? const EmptyState(
                       icon: Icons.edit_note,
-                      title: '아직 기록이 없어요',
-                      desc: '오늘 한 일을 짧게라도 남겨 보세요.',
+                      title: '아직 완료한 활동이나 기록이 없어요',
+                      desc: '홈에서 활동을 완료하거나, + 를 눌러 오늘 한 일을 남겨 보세요.',
                     )
                   : ListView(
                       controller: widget.scrollController,
@@ -136,26 +129,42 @@ class _RecordListScreenState extends State<RecordListScreen>
                       children: [
                         SearchField(
                           controller: _search,
-                          hint: '제목이나 내용으로 기록 찾기',
+                          hint: '활동 이름이나 기록 내용으로 찾기',
                           onChanged: (_) => setState(() {}),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 6),
+                        Text(
+                          '눈 표시로 다른 사람에게 보일지 정해요. 오른쪽으로 밀면 삭제할 수 있어요.',
+                          style: AppText.caption.copyWith(fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 10),
+                        // 스크랩처럼 STEP 별로 나눠 보기
+                        ChipWrap(children: [
+                          SelectChip(
+                            key: const ValueKey('portfolio-all'),
+                            label: '전체',
+                            count: searched.length,
+                            selected: _step == null,
+                            onTap: () => setState(() => _step = null),
+                          ),
+                          for (final step in const [1, 2, 3, 4])
+                            SelectChip(
+                              key: ValueKey('portfolio-step-$step'),
+                              label: 'STEP $step',
+                              count: count(step),
+                              selected: _step == step,
+                              onTap: () => setState(() => _step = step),
+                            ),
+                        ]),
+                        const SizedBox(height: 12),
                         if (shown.isEmpty)
-                          const EmptyState(
+                          EmptyState(
                             icon: Icons.search_off,
-                            title: '찾는 기록이 없어요',
-                            desc: '다른 단어로 검색해 보세요.',
+                            title: _step != null && q.isEmpty ? 'STEP $_step 에서 완료한 활동이 없어요' : '찾는 활동이 없어요',
+                            desc: _step != null && q.isEmpty ? null : '다른 단어로 검색해 보세요.',
                           )
                         else
-                          for (var i = 0; i < shown.length; i++)
-                            RecordCard(
-                              record: shown[i],
-                              // 검색 중에는 순서 번호를 숨김
-                              order: q.isEmpty
-                                  ? '${i + 1}/${shown.length}'
-                                  : null,
-                              onEdit: () => _openEdit(shown[i]),
-                            ),
+                          PortfolioList(memberId: state.user.id, items: shown, editable: true),
                       ],
                     ),
               if (isPortfolioTab)
@@ -254,7 +263,11 @@ class _RecordListScreenState extends State<RecordListScreen>
               else
                 for (var i = 0; i < state.essays.length; i++) ...[
                   if (i > 0) const SizedBox(height: 10),
-                  SavedEssayListCard(essay: state.essays[i]),
+                  SavedEssayListCard(
+                    essay: state.essays[i],
+                    // 자기소개서는 기본 비공개. 눈 표시로 다른 사람에게 보이게 할 수 있어요
+                    trailing: PublicToggle(itemKey: PortfolioItem.essayKey(state.essays[i].id)),
+                  ),
                 ],
             ],
           ),

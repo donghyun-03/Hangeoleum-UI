@@ -34,10 +34,23 @@ class MissionDetailScreen extends StatelessWidget {
       );
     }
     final m = state.missions[i];
+    final scrapped = state.isScrapped(m.id);
     final guide = kMissionGuides[m.id];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('미션 상세')),
+      appBar: AppBar(
+        title: const Text('미션 상세'),
+        actions: [
+          IconButton(
+            tooltip: scrapped ? '스크랩 취소' : '스크랩',
+            onPressed: () {
+              state.toggleScrap(m.id);
+              showToast(context, scrapped ? '스크랩을 취소했어요' : '스크랩했어요. 전체 > 활동 스크랩에서 모아 볼 수 있어요');
+            },
+            icon: Icon(scrapped ? Icons.bookmark : Icons.bookmark_border, color: scrapped ? AppColors.green : AppColors.muted),
+          ),
+        ],
+      ),
       bottomNavigationBar: BottomBar(child: _Actions(m: m)),
       body: ListView(
         padding: const EdgeInsets.all(20),

@@ -250,6 +250,8 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
       );
     }
     final mine = state.isMyPost(post);
+    // 내 글은 모집 중일 때만 고칠 수 있어요 (팀장이 마감했거나 인원이 다 차면 보기만)
+    final editable = mine && !post.recruitDone;
     // 모집이 끝나면(인원 다 참·팀장 마감) 새 신청도, 이미 한 신청의 수정·취소도 막아요
     final canApply = !mine && !post.isFull;
     final customRoles = _editRoles
@@ -257,14 +259,33 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
         .toList();
 
     return Scaffold(
-      appBar: AppBar(title: Text(mine ? '내 모집 글' : '팀 신청')),
-      bottomNavigationBar: mine
-          ? BottomBar(
-              child: AppButton(
-                label: '수정하기',
-                onPressed: () => _savePostEdit(post),
+      appBar: AppBar(
+        title: Text(mine ? '내 모집 글' : '팀 신청'),
+        actions: [
+          if (!mine)
+            IconButton(
+              tooltip: state.isScrapped(post.id) ? '스크랩 취소' : '스크랩',
+              onPressed: () {
+                final was = state.isScrapped(post.id);
+                state.toggleScrap(post.id);
+                showToast(context, was ? '스크랩을 취소했어요' : '스크랩했어요. 전체 > 활동 스크랩에서 모아 볼 수 있어요');
+              },
+              icon: Icon(
+                state.isScrapped(post.id) ? Icons.bookmark : Icons.bookmark_border,
+                color: state.isScrapped(post.id) ? AppColors.green : AppColors.muted,
               ),
-            )
+            ),
+        ],
+      ),
+      bottomNavigationBar: mine
+          ? (editable
+              ? BottomBar(
+                  child: AppButton(
+                    label: '수정하기',
+                    onPressed: () => _savePostEdit(post),
+                  ),
+                )
+              : null)
           : canApply
           ? BottomBar(
               child: AppButton(
@@ -284,6 +305,32 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
             const Divider(),
             const SizedBox(height: 8),
             _MyPostCloseBar(post: post),
+            // 모집 글 수정은 모집 중일 때만 (마감했거나 인원이 다 찼으면 보기만)
+            if (!editable) ...[
+              const SizedBox(height: 12),
+              AppCard(
+                key: const ValueKey('post-edit-locked'),
+                color: AppColors.soft,
+                child: Text(
+                  post.isClosed
+                      ? '모집을 마감해서 글을 고칠 수 없어요. 고치려면 위에서 모집을 다시 열어 주세요.'
+                      : '인원이 다 차서 글을 고칠 수 없어요.',
+                  style: AppText.small.copyWith(fontSize: 13),
+                ),
+              ),
+              const SectionTitle('프로젝트 소개'),
+              Text(
+                post.description.isEmpty ? post.desc : post.description,
+                style: AppText.body.copyWith(fontSize: 13.5, height: 1.65),
+              ),
+              const SectionTitle('구하는 팀원'),
+              if (post.wantedRoles.isEmpty)
+                Text('상관없어요', style: AppText.small)
+              else
+                ChipWrap(
+                  children: [for (final r in post.wantedRoles) _RoleTag(r)],
+                ),
+            ] else ...[
 
             const SectionTitle('분야'),
             ChipWrap(
@@ -461,6 +508,7 @@ class _TeamApplyScreenState extends State<TeamApplyScreen> {
             const SizedBox(height: 6),
             Text('신청이 수락된 팀원에게만 보여 줄 예정이에요.', style: AppText.caption),
             ErrorText(_error),
+            ],
           ] else ...[
             const SectionTitle('프로젝트 소개'),
             Text(

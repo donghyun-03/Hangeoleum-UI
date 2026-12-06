@@ -20,8 +20,11 @@ final _githubRe = RegExp(r'^https://github\.com/[\w.-]+(/[\w.-]+)?/?$');
 
 /// 기록 쓰기 화면 인자 (홈에서 활동을 완료하고 바로 기록할 때)
 class RecordWriteArgs {
-  const RecordWriteArgs({this.missionId, this.title, this.step});
+  const RecordWriteArgs({this.missionId, this.title, this.step, this.activityId});
   final String? missionId;
+
+  /// 끝낸 활동 id (미션 id 또는 팀 모집글·공고 id) → 기록이 그 활동의 포트폴리오로 묶여요
+  final String? activityId;
 
   /// 제목 칸에 미리 채울 활동 이름
   final String? title;
@@ -31,7 +34,10 @@ class RecordWriteArgs {
 }
 
 class RecordWriteScreen extends StatefulWidget {
-  const RecordWriteScreen({super.key, this.missionId, this.editing, this.initialText, this.initialTitle, this.step});
+  const RecordWriteScreen({super.key, this.missionId, this.editing, this.initialText, this.initialTitle, this.step, this.activityId});
+
+  /// 끝낸 활동 id → 기록이 그 활동의 포트폴리오로 묶여요 (없으면 미션 id, 그것도 없으면 자유 기록)
+  final String? activityId;
 
   /// 미션에서 바로 기록할 때 넘김 (없으면 자유 기록)
   final String? missionId;
@@ -178,6 +184,7 @@ class _RecordWriteScreenState extends State<RecordWriteScreen> {
       raw: text,
       star: result.star!,
       attachments: List.of(_attachments),
+      activityId: editing?.activityId ?? widget.activityId ?? widget.missionId,
     );
     // 질문도 같이 넘기려고 이름 붙은 경로를 직접 열어요 (router 파일은 그대로)
     Navigator.of(context).push(MaterialPageRoute(

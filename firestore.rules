@@ -33,7 +33,17 @@ service cloud.firestore {
     match /TeamPosts/{postId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.leaderId == request.auth.uid;
-      allow update, delete: if signedIn() && resource.data.leaderId == request.auth.uid;
+      // 팀장만 고치고 지울 수 있어요. 모집이 끝난 글(마감했거나 인원이 다 참)은 내용은 못 고치고
+      // 모집 상태(다시 열기)·팀원 수락으로 바뀌는 값만 바꿀 수 있어요.
+      allow update: if signedIn() && resource.data.leaderId == request.auth.uid
+        && (!postDone(resource.data)
+          || request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'isClosed', 'current', 'memberIds', 'updatedAt']));
+      allow delete: if signedIn() && resource.data.leaderId == request.auth.uid;
+
+      function postDone(d) {
+        return d.get('isClosed', false) == true || d.get('current', 0) >= d.get('max', 9999);
+      }
 
       function isLeader() {
         return signedIn() && get(/databases/$(database)/documents/TeamPosts/$(postId)).data.leaderId == request.auth.uid;
@@ -105,7 +115,19 @@ service cloud.firestore {
     match /Programs/{programId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      // 수정은 등록한 사람만, 등록한 사람(ownerUid)은 못 바꿔요
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // 앱에서 이 활동에 지원·참여한 사람 (문서 id = 지원자 uid). 지원자가 쓰고, 지원자와 활동을 등록한 활동제공자만 읽어요.
+      // STEP 4 면 제출한 자기소개서(본인이 고른 것)가 같이 들어 있어요.
+      match /Applicants/{uid} {
+        allow read: if isMe(uid)
+          || (signedIn() && get(/databases/$(database)/documents/Programs/$(programId)).data.ownerUid == request.auth.uid);
+        allow create, update: if isMe(uid) && request.resource.data.uid == uid;
+        allow delete: if isMe(uid);
+      }
     }
   }
 }

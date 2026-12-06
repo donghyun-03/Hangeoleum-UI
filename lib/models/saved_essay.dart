@@ -36,7 +36,11 @@ class SavedEssay {
     required this.title,
     required this.body,
     this.sources = const [],
+    this.opportunityId,
   });
+
+  /// 어느 공고를 보고 쓴 글인지 (STEP 4 상세의 'AI 자기소개서 쓰기'에서 쓰면). 없으면 null
+  final String? opportunityId;
 
   final String id;
   final DateTime createdAt;
@@ -95,5 +99,6 @@ class SavedEssay {
         title: title ?? this.title,
         body: body ?? this.body,
         sources: sources,
+        opportunityId: opportunityId,
       );
 }

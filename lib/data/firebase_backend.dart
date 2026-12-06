@@ -23,6 +23,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../firebase_options.dart';
+import '../models/program_applicant.dart';
 import '../models/models.dart';
 import '../models/posting_criteria.dart';
 import '../models/saved_essay.dart';
@@ -67,6 +68,18 @@ class FirebaseBackend implements Backend {
   // ───────────── 인증
   @override
   String? get currentUid => _auth.currentUser?.uid;
+
+  @override
+  Future<String?> restoredUid() async {
+    if (_auth.currentUser != null) return _auth.currentUser!.uid;
+    try {
+      // 첫 인증 상태(저장된 로그인을 다 불러온 뒤)를 기다려요. 오래 걸리면 로그인 화면으로
+      final user = await _auth.authStateChanges().first.timeout(const Duration(seconds: 5));
+      return user?.uid;
+    } catch (_) {
+      return _auth.currentUser?.uid;
+    }
+  }
 
   @override
   Future<String> signIn(String email, String password) async {
@@ -318,6 +331,31 @@ class FirebaseBackend implements Backend {
         'ownerUid': ownerUid,
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+  @override
+  Future<void> updateProgram(Program program) => _db.collection('Programs').doc(program.id).update({
+        ...programToJson(program),
+        'ownerUid': program.ownerUid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  @override
+  Future<void> saveProgramApplicant(ProgramApplicant a) => _db
+      .collection('Programs')
+      .doc(a.programId)
+      .collection('Applicants')
+      .doc(a.uid)
+      .set({...programApplicantToJson(a), 'updatedAt': FieldValue.serverTimestamp()});
+
+  @override
+  Future<void> deleteProgramApplicant(String programId, String uid) =>
+      _db.collection('Programs').doc(programId).collection('Applicants').doc(uid).delete();
+
+  @override
+  Future<List<ProgramApplicant>> loadProgramApplicants(String programId) async {
+    final snap = await _db.collection('Programs').doc(programId).collection('Applicants').get();
+    return [for (final d in snap.docs) programApplicantFromJson(programId, d.id, _plain(d.data()))];
+  }
 
   // ───────────── 크롤링 데이터
   @override

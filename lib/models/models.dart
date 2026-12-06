@@ -237,6 +237,10 @@ class ActivityRecord {
   final Star star; // AI 정리 결과
   final List<Attachment> attachments;
 
+  /// 어떤 활동을 끝내고 쓴 기록인지 (미션 id 또는 팀 모집글·공고 id). 자유롭게 쓴 기록이면 null
+  /// 포트폴리오 탭에서 완료한 활동 카드 안에 묶어서 보여 줘요.
+  final String? activityId;
+
   const ActivityRecord({
     required this.id,
     required this.step,
@@ -245,6 +249,7 @@ class ActivityRecord {
     required this.raw,
     required this.star,
     this.attachments = const [],
+    this.activityId,
   });
 
   ActivityRecord copyWith({String? title, Star? star, String? raw}) =>
@@ -256,6 +261,7 @@ class ActivityRecord {
         raw: raw ?? this.raw,
         star: star ?? this.star,
         attachments: attachments,
+        activityId: activityId,
       );
 }
 
@@ -543,7 +549,11 @@ class Scrap {
     this.stage,
     this.memo = '',
     this.bookmarked = true,
+    this.essayId,
   });
+
+  /// 이 공고에 제출한 자기소개서 (저장한 자기소개서 id). 활동 완료할 때 골라요. 없으면 null
+  final String? essayId;
 
   Scrap copyWith({
     bool? applied,
@@ -552,6 +562,8 @@ class Scrap {
     String? memo,
     bool? bookmarked,
     bool clearApply = false,
+    String? essayId,
+    bool clearEssay = false,
   }) => Scrap(
     opportunityId: opportunityId,
     applied: applied ?? this.applied,
@@ -560,6 +572,7 @@ class Scrap {
     stage: clearApply ? null : (stage ?? this.stage),
     memo: memo ?? this.memo,
     bookmarked: bookmarked ?? this.bookmarked,
+    essayId: clearApply || clearEssay ? null : (essayId ?? this.essayId),
   );
 }
 
@@ -579,6 +592,44 @@ class Program {
   final String desc;
   final String link;
 
+  /// 등록한 활동제공자 uid (내가 등록한 활동만 고르고, 지원자 목록을 볼 때)
+  final String ownerUid;
+
+  // ── STEP 4 채용 공고만: 크롤링한 공고(JobPostings)와 같은 모양
+  /// 직무 (예: 백엔드 개발)
+  final String job;
+
+  /// 고용 형태 (정규직 · 계약직 · 인턴 …)
+  final String employment;
+
+  /// 경력 (신입 · 경력 · 경력무관 …)
+  final String career;
+
+  /// 학력 (학력무관 · 고졸 이상 · 초대졸 이상 · 대졸 이상 · 석사 이상)
+  final String education;
+
+  /// 요건 (JobPostings.requirements 와 같은 이름)
+  final double? minGpa;
+  final String englishExam;
+  final String englishScore;
+  final List<String> certificates;
+  final List<String> skills;
+  final List<String> experiences;
+  final bool portfolio;
+
+  /// 공고 요건 한 줄씩 (크롤링한 공고와 같은 문장 모양 → 카드 · 상세 · 자소서 AI 에 그대로)
+  List<String> get requirementLines => jobRequirementLines(
+        education: education,
+        minGpa: minGpa,
+        englishExam: englishExam,
+        englishScore: englishScore,
+        englishRequired: true,
+        certificates: certificates,
+        skills: skills,
+        experiences: experiences,
+        portfolio: portfolio,
+      );
+
   const Program({
     required this.id,
     required this.step,
@@ -593,8 +644,43 @@ class Program {
     required this.target,
     required this.desc,
     required this.link,
+    this.ownerUid = '',
+    this.job = '',
+    this.employment = '',
+    this.career = '',
+    this.education = '',
+    this.minGpa,
+    this.englishExam = '',
+    this.englishScore = '',
+    this.certificates = const [],
+    this.skills = const [],
+    this.experiences = const [],
+    this.portfolio = false,
   });
 }
+
+/// 채용 공고 요건 → 한 줄씩. 크롤링한 공고(jobPostingFromJson)와 활동제공자가 올린 공고가 같은 문장 모양을 써요.
+List<String> jobRequirementLines({
+  String? education,
+  double? minGpa,
+  String englishExam = '',
+  String englishScore = '',
+  bool englishRequired = true,
+  List<String> certificates = const [],
+  List<String> skills = const [],
+  List<String> experiences = const [],
+  bool portfolio = false,
+}) =>
+    [
+      if (education != null && education.trim().isNotEmpty) '학력: ${education.trim()}',
+      if (minGpa != null) '학점: $minGpa / 4.5 이상',
+      if (englishExam.trim().isNotEmpty || englishScore.trim().isNotEmpty)
+        '어학: ${englishExam.trim()} ${englishScore.trim()}${englishRequired ? ' 이상' : ' (우대)'}',
+      if (certificates.isNotEmpty) '자격증: ${certificates.join(', ')}',
+      if (skills.where((s) => !s.contains('/')).toList() case final s when s.isNotEmpty) '기술: ${s.take(8).join(', ')}',
+      if (experiences.isNotEmpty) '관련 경험: ${experiences.take(3).join(' / ')}',
+      if (portfolio) '포트폴리오·깃허브 제출 언급',
+    ];
 
 // ── 알림
 /// 알림을 눌렀을 때 가는 곳
@@ -968,10 +1054,13 @@ class ProgramDetail {
     );
   }
 
-  /// 기관이 등록한 프로그램 → 상세 (검수 전)
+  /// 활동제공자가 등록한 활동 → 상세. STEP 4 는 크롤링한 채용 공고와 같은 칸(직무 · 고용 형태 · 경력 · 요건)에 넣어요.
   factory ProgramDetail.fromRegistered(Program p) {
+    final job = p.step == 4;
     final eligibility = [
       ?_nz(p.target),
+      if (job && p.career.trim().isNotEmpty) '경력 조건: ${p.career.trim()}',
+      if (job) ...p.requirementLines,
       if (_nz(p.capacity) case final c?) '모집 인원 $c',
     ].join('\n');
     final link = _nz(p.link);
@@ -982,6 +1071,9 @@ class ProgramDetail {
       name: p.title,
       organization: _nz(p.org),
       category: kindLabel[p.kind],
+      subCategory: job ? _nz(p.job) : null,
+      subCategories: [if (job && p.job.trim().isNotEmpty) p.job.trim()],
+      provisionMethod: job ? _nz(p.employment) : null,
       description: _nz(p.desc),
       regionTopOrg: _nz(p.region),
       applyPeriodType: '특정기간',
@@ -993,7 +1085,6 @@ class ProgramDetail {
       applyUrl: link,
       refUrls: [?link],
       step: p.step,
-      reviewStatus: '검수 대기',
     );
   }
 

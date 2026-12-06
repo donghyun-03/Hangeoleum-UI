@@ -3,6 +3,7 @@
 // - 앱을 실행하면 main.dart 가 Firebase 연결을 시도해서 성공하면 FirebaseBackend 를 AppState.backend 에 넣습니다.
 // - 연결이 안 되면(firebase_options.dart 미설정, 테스트 등) backend 는 null → 예전처럼 메모리 + 샘플 데이터로 동작합니다.
 // - 테스트에서는 이 인터페이스를 구현한 가짜(Fake)를 넣어서 서버 없이 저장 흐름을 확인할 수 있습니다.
+import '../models/program_applicant.dart';
 import '../models/models.dart';
 import '../models/posting_criteria.dart';
 import '../models/saved_essay.dart';
@@ -23,6 +24,10 @@ abstract class Backend {
   // ───────────── 인증 (Firebase Authentication)
   /// 이미 로그인된 사용자 uid (자동 로그인용). 없으면 null
   String? get currentUid;
+
+  /// 앱을 켰을 때 남아 있는 로그인을 기다려서 uid 를 줘요.
+  /// 웹은 저장해 둔 로그인을 불러오는 데 시간이 걸려서, 켜자마자 currentUid 를 보면 비어 있어요.
+  Future<String?> restoredUid();
 
   /// 성공하면 uid, 실패하면 [BackendAuthException]
   Future<String> signIn(String email, String password);
@@ -62,6 +67,16 @@ abstract class Backend {
   Future<void> addTeamPost(TeamPost post);
   Future<List<Program>> loadPrograms();
   Future<void> addProgram(String ownerUid, Program program);
+
+  /// 활동 수정 (등록한 활동제공자만)
+  Future<void> updateProgram(Program program);
+
+  /// 활동제공자 활동에 앱에서 지원·참여한 사람 (Programs/{programId}/Applicants/{uid}). 지원한 사람이 씀
+  Future<void> saveProgramApplicant(ProgramApplicant applicant);
+  Future<void> deleteProgramApplicant(String programId, String uid);
+
+  /// 내가 등록한 활동의 지원자 목록 (활동제공자만 읽을 수 있음)
+  Future<List<ProgramApplicant>> loadProgramApplicants(String programId);
 
   /// 모집 글 고치기 (작성 시각 createdAt 은 그대로)
   Future<void> updateTeamPost(TeamPost post);

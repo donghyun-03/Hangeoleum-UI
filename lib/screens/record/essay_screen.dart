@@ -7,21 +7,26 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/job_catalog.dart';
+import '../../data/mock_data.dart';
 import '../../models/models.dart';
+import '../../models/posting_criteria.dart';
 import '../../models/saved_essay.dart';
 import '../../services/essay_service.dart';
 import '../../services/star_service.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import 'saved_essays_screen.dart';
 
 const _companyTypes = ['스타트업', '중소기업', '중견기업', '대기업', '공기업·공공기관', '아직 고민 중이에요'];
 const _stepLabels = ['목표', '활동 고르기', '자소서'];
 const _limits = [300, 500, 800, 1000];
 
 class EssayScreen extends StatefulWidget {
-  const EssayScreen({super.key});
+  const EssayScreen({super.key, this.opportunityId});
+
+  /// STEP 4 공고 상세에서 들어오면 그 공고 id. 목표(기업·직무)가 공고 그대로 채워지고,
+  /// 그 공고의 요건(기술·관련 경험·자격증)이 AI 에게 같이 가요. 저장한 글도 이 공고에 묶여요.
+  final String? opportunityId;
 
   @override
   State<EssayScreen> createState() => _EssayScreenState();
@@ -71,7 +76,44 @@ class _EssayScreenState extends State<EssayScreen> {
       job: _job.text.trim(),
       companyType: _companyType,
       interests: interests,
+      postingNotes: _postingNotes(state),
     );
+  }
+
+  /// AI 에게 같이 줄 공고 사실 (공고 본문은 없고 뽑은 값만)
+  ///  - 공고에서 들어왔으면: 그 공고의 요건 (직무 관련 컨텍스트)
+  ///  - 직접 적었으면: 우리 DB 의 그 회사 공고 중 적은 직무와 관련된 것 (최대 2건)
+  ///  - 둘 다: 그 회사(·직무) 공고를 모은 기준 (기술·관련 경험·자격증)
+  List<String> _postingNotes(AppState state) {
+    final company = _company.text.trim();
+    final job = _job.text.trim();
+    final notes = <String>[];
+    final id = widget.opportunityId;
+    final from = id == null ? null : findOpportunity(id);
+    if (from != null && from.org == company) {
+      notes.add('지원하는 공고: ${from.org} · ${from.title}');
+      for (final r in from.requirements) {
+        notes.add('이 공고 요건 - $r');
+      }
+    } else if (company.isNotEmpty) {
+      final words = job.split(RegExp(r'[\s·/]+')).where((w) => w.length > 1).toList();
+      final related = [
+        for (final o in mockOpportunities)
+          if (o.step == 4 &&
+              o.requirements.isNotEmpty &&
+              sameCompany(o.org, company) &&
+              (words.isEmpty || words.any((w) => o.title.contains(w) || o.field.contains(w))))
+            o,
+      ].take(2);
+      for (final o in related) {
+        notes.add('이 회사의 관련 공고: ${o.title}');
+        for (final r in o.requirements.take(5)) {
+          notes.add('이 공고 요건 - $r');
+        }
+      }
+    }
+    notes.addAll(essayPostingNotes(matchCriteria(state.companyCriteria, company: company, job: job)));
+    return notes;
   }
 
   String get _question => _customQuestion.text.trim().isNotEmpty
@@ -105,6 +147,15 @@ class _EssayScreenState extends State<EssayScreen> {
     final pref = diag.companyPreference;
     if (pref != null && _companyTypes.contains(pref)) {
       _companyType = pref;
+    }
+
+    // 공고에서 왔으면 그 공고의 회사 · 직무(공고에 나온 이름 그대로)로 채워요
+    final id = widget.opportunityId;
+    if (id != null) {
+      if (findOpportunity(id) case final o?) {
+        _company.text = o.org;
+        _job.text = o.title;
+      }
     }
 
     for (final c in [_job, _company, _customQuestion]) {
@@ -241,6 +292,7 @@ class _EssayScreenState extends State<EssayScreen> {
         limit: w.limit,
         title: essay.title,
         body: essay.body,
+        opportunityId: widget.opportunityId,
         sources: [
           for (final rid in w.picked)
             if (state.recordById(rid) case final r?)
@@ -341,20 +393,6 @@ class _EssayScreenState extends State<EssayScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('AI 자기소개서'),
-          actions: [
-            IconButton(
-              tooltip: '저장한 자기소개서',
-              icon: Badge(
-                isLabelVisible: state.essays.isNotEmpty,
-                label: Text('${state.essays.length}'),
-                child: const Icon(Icons.folder_outlined),
-              ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SavedEssaysScreen()),
-              ),
-            ),
-          ],
         ),
         bottomNavigationBar: BottomBar(child: _bottom(state)),
         body: ListView(

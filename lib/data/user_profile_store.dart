@@ -26,6 +26,7 @@ class StoredProfile {
     this.readinessPostingKey,
     this.readinessAt,
     this.recPicks,
+    this.visibility = const {},
     this.tutorialClosed = false,
     this.tutorialSkipped = const {},
     this.likes = const [],
@@ -55,6 +56,10 @@ class StoredProfile {
   /// 같은 판단에서 AI 가 고른 홈 추천 활동 (후보 id, 이유). 없으면 null
   final List<({String id, String reason})>? recPicks;
 
+  /// 활동 기록 화면 카드의 공개 여부 (눈 표시). 키: 'act:STEP:활동id' / 'rec:기록id' / 'essay:자소서id'
+  /// 값이 없으면 기본값 (포트폴리오는 공개, 자기소개서는 비공개)
+  final Map<String, bool> visibility;
+
   /// 홈 튜토리얼 박스를 닫았는지, 건너뛴 단계
   final bool tutorialClosed;
   final Set<String> tutorialSkipped;
@@ -69,6 +74,7 @@ class StoredProfile {
     String? readinessPostingKey,
     DateTime? readinessAt,
     List<({String id, String reason})>? recPicks,
+    Map<String, bool>? visibility,
     bool? tutorialClosed,
     Set<String>? tutorialSkipped,
     List<String>? likes,
@@ -82,6 +88,7 @@ class StoredProfile {
         readinessPostingKey: readinessPostingKey ?? this.readinessPostingKey,
         readinessAt: readinessAt ?? this.readinessAt,
         recPicks: recPicks ?? this.recPicks,
+        visibility: visibility ?? this.visibility,
         tutorialClosed: tutorialClosed ?? this.tutorialClosed,
         tutorialSkipped: tutorialSkipped ?? this.tutorialSkipped,
         likes: likes ?? this.likes,
@@ -96,6 +103,7 @@ class StoredProfile {
         'readiness_posting': readinessPostingKey,
         'readiness_at': readinessAt?.toIso8601String(),
         'recs': recPicks == null ? null : [for (final p in recPicks!) {'id': p.id, 'reason': p.reason}],
+        'visibility': visibility,
         'tutorial': {'closed': tutorialClosed, 'skipped': tutorialSkipped.toList()},
         'likes': likes,
         'report': reportJson,
@@ -116,6 +124,11 @@ class StoredProfile {
                 if (p is Map) (id: '${p['id']}', reason: '${p['reason'] ?? ''}'),
             ]
           : null,
+      visibility: {
+        if (j['visibility'] is Map)
+          for (final e in (j['visibility'] as Map).entries)
+            if (e.value is bool) '${e.key}': e.value as bool,
+      },
       tutorialClosed: tutorial['closed'] as bool? ?? false,
       tutorialSkipped: {for (final s in (tutorial['skipped'] as List? ?? const [])) '$s'},
       likes: [for (final l in (j['likes'] as List? ?? const [])) '$l'],

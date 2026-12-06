@@ -227,6 +227,31 @@ final mockOpportunities = <Opportunity>[
 /// 서버(YouthPolicies)에서 받은 온통청년 정책 → STEP 3 카드. AppState.loadYouthPolicies 에서 씀
 Opportunity opportunityOfPolicy(ProgramDetail p) => _opportunityOf(p, step: 3);
 
+/// 활동제공자가 등록한 활동 → STEP 3·4 카드 (검수 없이 바로 목록에 보여요. 상세는 등록한 내용 그대로)
+Opportunity opportunityOfProgram(Program p, {DateTime? today}) {
+  final t = today ?? DateTime.now();
+  final day = DateTime(t.year, t.month, t.day);
+  final end = DateTime.tryParse(p.deadline.trim());
+  final job = p.step == 4;
+  return Opportunity(
+    id: p.id,
+    step: p.step,
+    kind: p.kind,
+    field: job && p.job.isNotEmpty ? p.job : (kindLabel[p.kind] ?? '활동'),
+    employment: job && p.employment.isNotEmpty ? p.employment : null,
+    career: job && p.career.isNotEmpty ? p.career : null,
+    company: job ? p.org : null,
+    requirements: job ? p.requirementLines : const [],
+    title: p.title,
+    org: p.org,
+    region: p.region,
+    dday: end == null ? 999 : DateTime(end.year, end.month, end.day).difference(day).inDays,
+    period: p.startDate.isNotEmpty && p.endDate.isNotEmpty ? '${p.startDate} - ${p.endDate}' : null,
+    sourceName: '활동제공자',
+    alwaysOpen: end == null,
+  );
+}
+
 /// 서버 정책 → 알림 (마감 임박 / 새 소식). 시연용 알림과 겹치지 않게 id 에 정책번호를 붙여요
 Notice? policyNotice(ProgramDetail p, {required bool deadline}) {
   final dday = p.ddayOn(_day(0));
