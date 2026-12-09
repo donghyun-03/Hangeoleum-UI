@@ -9,6 +9,9 @@
 - 각자 맡은 화면 파일만 고치면 되도록 **화면 1개 = 파일 1개**로 나눠 두었습니다.
 - 한글 폰트는 Pretendard (SIL OFL 1.1)를 `assets/fonts` 에 넣어 두었습니다.
 
+## apk 다운 링크
+https://drive.google.com/file/d/1Cf2JXduC8HiGZUIBxkRFQciyBfrhLyIk/view?usp=sharing
+
 ## 실행
 
 ```powershell
